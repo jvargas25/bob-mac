@@ -11,6 +11,8 @@ const options = {
   slow: flag,
   shareControls: flag,
   automaticUpdates: flag,
+  // Bob on the Mac: answer after a short pause instead of waiting for the end of a thought.
+  quickTurns: flag,
   reviewMode: (value) => ["matters", "all", "never"].includes(value),
   speed: (value) => ["", "priority", "ultrafast"].includes(value),
   pointerMode: (value) => value === pointerMode(value),

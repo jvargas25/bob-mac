@@ -464,3 +464,85 @@ test("a session that stops tells the dashboard's log why", () => {
   assert.deepEqual(out.logged, ["session stopped: Disconnected. Try again."]);
   assert.deepEqual(out.errors, ["Disconnected. Try again."]);
 });
+
+test("warm start: the session asked for when the bar shows is the one used, once", async () => {
+  const minted = [];
+  const fetch = async (url) => {
+    minted.push(url);
+    return json(200, {
+      value: "ek_warm",
+      urls: { ws: "wss://realtime.example/v1" },
+    });
+  };
+  BobLive.prewarm({ token: "tok", url: "https://d.example.com", fetch });
+  BobLive.prewarm({ token: "tok", url: "https://d.example.com", fetch });
+  assert.equal(minted.length, 1, "one warm session at a time");
+  const opened = [];
+  class WS extends EventEmitter {
+    constructor(url, options) {
+      super();
+      opened.push([url, options.headers.Authorization]);
+    }
+    send() {}
+    close() {}
+  }
+  const link = {
+    secret: async () => {
+      throw Error("not asked again");
+    },
+    events: () => () => {},
+    ack: async () => {},
+    log: () => {},
+  };
+  const errors = [];
+  new BobLive("tok", {
+    link,
+    WebSocket: WS,
+    preferences: "",
+    status: () => {},
+    error: (s) => errors.push(s),
+    cancel: () => {},
+    done: () => {},
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(opened, [["wss://realtime.example/v1", "Bearer ek_warm"]]);
+  assert.deepEqual(errors, []);
+  // Used once: the next session asks the dashboard.
+  const again = [];
+  const link2 = {
+    ...link,
+    secret: async () => (
+      again.push(1),
+      { value: "ek_2", urls: { ws: "wss://realtime.example/v1" } }
+    ),
+  };
+  new BobLive("tok", {
+    link: link2,
+    WebSocket: WS,
+    preferences: "",
+    status: () => {},
+    error: () => {},
+    cancel: () => {},
+    done: () => {},
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(again.length, 1);
+});
+
+test("quick turns use a 270 ms pause; the default waits for the thought", () => {
+  const config = (quickTurns) => {
+    const { client } = setup();
+    client.quickTurns = quickTurns;
+    return client.sessionConfig().audio.input.turn_detection;
+  };
+  assert.deepEqual(
+    [config(true).type, config(true).silence_duration_ms],
+    ["server_vad", 270],
+  );
+  assert.equal(config(false).type, "semantic_vad");
+  assert.equal(
+    config(true).create_response,
+    false,
+    "Opensky still starts each answer, with the screen",
+  );
+});

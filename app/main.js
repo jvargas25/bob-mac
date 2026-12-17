@@ -545,6 +545,7 @@ function settings() {
     startedAtLogin,
     voice: config.voice !== false,
     autoListen: !!config.autoListen,
+    quickTurns: !!config.quickTurns,
     packagedVoice: !!whisper,
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
@@ -907,6 +908,14 @@ async function show() {
   bar.show();
   bar.focus();
   ui("focus");
+  // Bob's next session is asked for now, so it's ready when Jon speaks.
+  if (provider() === "bob" && config.bobSecret) {
+    try {
+      BobLive.prewarm({ token: apiKey(), url: config.bobUrl });
+    } catch {
+      // No key to read: the session is asked for when he speaks.
+    }
+  }
   if (waylandOnly && previous?.error) problem(previous.error.message);
   tellAboutUpdates();
 }
@@ -1569,6 +1578,7 @@ function connect() {
     audioEnabled: !!config.routerAudio,
     // Bob: his dashboard, his voice out loud, and a sign-off that stops listening.
     bobUrl: config.bobUrl,
+    quickTurns: !!config.quickTurns,
     speak: (pcm) => ui("speak", pcm),
     hush: () => ui("hush"),
     standBy: () => stop(),

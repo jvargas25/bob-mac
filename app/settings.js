@@ -328,6 +328,20 @@ const pages = {
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
         ),
+      // Bob on the Mac (Jon, 12/17: "make number 2 a setting"): when Bob takes his turn. Applies from the next
+      // conversation.
+      prefs.voice &&
+        prefs.provider === "bob" &&
+        toggles(
+          tr("Answer quickly"),
+          tr(
+            prefs.quickTurns
+              ? "Bob answers after a short pause. He may cut in if you stop mid-thought."
+              : "Bob waits until you finish your thought.",
+          ),
+          prefs.quickTurns,
+          attempt((on) => set("quickTurns", on)),
+        ),
       tip(
         prefs.hears === "ai"
           ? tr("{service} hears you directly while you talk.", {

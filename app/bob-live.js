@@ -27,14 +27,47 @@ const DOING = {
   look: "Looking…",
 };
 
+// Warm start (Jon, 12/17: "do number 1"): the bar showing asks the dashboard for the next session, so it's ready
+// when he speaks. A session may be opened for 10 minutes after it's made; a warm one is used within WARM_FOR.
+const WARM_FOR = 8 * 60_000;
+let warm = null;
+function prewarm({ token, url, fetch } = {}) {
+  if (!token) return;
+  if (warm && warm.token === token && Date.now() - warm.at < WARM_FOR) return;
+  const link = new BobLink({ url, token, fetch });
+  warm = {
+    token,
+    at: Date.now(),
+    session: link
+      .secret([desktop], DESKTOP_NOTE, AbortSignal.timeout(SESSION_WAIT))
+      .catch(() => null),
+  };
+}
+// The warm session, once: a stale or failed one means asking again.
+function takeWarm(token) {
+  const w = warm;
+  warm = null;
+  return w && w.token === token && Date.now() - w.at < WARM_FOR
+    ? w.session
+    : null;
+}
+
 // A socket Live can use at once: it opens when the dashboard has made the session (Live queues until then).
-function sessionSocket(link, box) {
+function sessionSocket(link, box, Socket = WebSocket) {
   return class DashboardSession extends EventEmitter {
     readyState = 0;
     constructor() {
       super();
-      link
-        .secret([desktop], DESKTOP_NOTE, AbortSignal.timeout(SESSION_WAIT))
+      Promise.resolve(takeWarm(box.token))
+        .then(
+          (ready) =>
+            ready ||
+            link.secret(
+              [desktop],
+              DESKTOP_NOTE,
+              AbortSignal.timeout(SESSION_WAIT),
+            ),
+        )
         .then(
           (session) => {
             if (this.closed) return;
@@ -43,7 +76,7 @@ function sessionSocket(link, box) {
               return box.live?.fail(
                 "Bob’s dashboard didn’t start a voice session.",
               );
-            const ws = (this.ws = new WebSocket(url, {
+            const ws = (this.ws = new Socket(url, {
               headers: { Authorization: "Bearer " + session.value },
               perMessageDeflate: false,
               handshakeTimeout: 10000,
@@ -96,8 +129,12 @@ class BobLive extends Live {
     const link =
       callbacks.link ||
       new BobLink({ url: callbacks.bobUrl, token, fetch: callbacks.fetch });
-    const box = {};
-    super(token, callbacks, Socket || sessionSocket(link, box));
+    const box = { token };
+    super(
+      token,
+      callbacks,
+      Socket || sessionSocket(link, box, callbacks.WebSocket),
+    );
     box.live = this;
     this.link = link;
     // The work this session handed off, so only its own answers are spoken here (the glasses hear theirs).
@@ -114,12 +151,22 @@ class BobLive extends Live {
       audio: {
         input: {
           format: { type: "audio/pcm", rate: 24000 },
-          turn_detection: {
-            type: "semantic_vad",
-            eagerness: "medium",
-            create_response: false,
-            interrupt_response: false,
-          },
+          // Jon's choice in Preferences → Voice: wait for the end of a thought, or answer after Opensky's
+          // short pause.
+          turn_detection: this.quickTurns
+            ? {
+                type: "server_vad",
+                silence_duration_ms: 270,
+                prefix_padding_ms: 300,
+                create_response: false,
+                interrupt_response: false,
+              }
+            : {
+                type: "semantic_vad",
+                eagerness: "medium",
+                create_response: false,
+                interrupt_response: false,
+              },
         },
       },
     };
@@ -253,4 +300,5 @@ class BobLive extends Live {
 }
 
 module.exports = BobLive;
+module.exports.prewarm = prewarm;
 module.exports.DESKTOP_NOTE = DESKTOP_NOTE;

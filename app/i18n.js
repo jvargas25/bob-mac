@@ -1,5 +1,10 @@
 const korean = {
   // Bob on the Mac (this fork).
+  "Answer quickly": "빠르게 답하기",
+  "Bob answers after a short pause. He may cut in if you stop mid-thought.":
+    "Bob은 잠깐 멈추면 바로 답합니다. 생각 중간에 멈추면 끼어들 수 있어요.",
+  "Bob waits until you finish your thought.":
+    "Bob은 말씀을 다 마칠 때까지 기다립니다.",
   "Pair Bob on the Mac": "Mac에서 Bob 연결하기",
   "Your dashboard is opening in the browser. Approve “Bob on the Mac” there with the code {code}.":
     "브라우저에서 대시보드가 열립니다. 그곳에서 코드 {code}(으)로 “Bob on the Mac”을 승인하세요.",
@@ -765,6 +770,10 @@ const korean = {
 
 const simplifiedChinese = {
   // Bob on the Mac (this fork).
+  "Answer quickly": "快速回答",
+  "Bob answers after a short pause. He may cut in if you stop mid-thought.":
+    "Bob 在短暂停顿后就会回答。如果你话说到一半停下，他可能会插话。",
+  "Bob waits until you finish your thought.": "Bob 会等你把话说完。",
   "Pair Bob on the Mac": "在 Mac 上配对 Bob",
   "Your dashboard is opening in the browser. Approve “Bob on the Mac” there with the code {code}.":
     "浏览器正在打开你的仪表板。请在那里用代码 {code} 批准“Bob on the Mac”。",
@@ -1536,6 +1545,10 @@ const simplifiedChinese = {
 
 const traditionalChinese = {
   // Bob on the Mac (this fork).
+  "Answer quickly": "快速回答",
+  "Bob answers after a short pause. He may cut in if you stop mid-thought.":
+    "Bob 在短暫停頓後就會回答。如果你話說到一半停下，他可能會插話。",
+  "Bob waits until you finish your thought.": "Bob 會等你把話說完。",
   "Pair Bob on the Mac": "在 Mac 上配對 Bob",
   "Your dashboard is opening in the browser. Approve “Bob on the Mac” there with the code {code}.":
     "瀏覽器正在開啟你的儀表板。請在那裡用代碼 {code} 核准「Bob on the Mac」。",
