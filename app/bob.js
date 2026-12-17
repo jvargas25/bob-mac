@@ -71,6 +71,26 @@ class BobLink {
       signal,
     );
   }
+  // Astra at the wheel: Bob's card and tools for it (the dashboard's POST /api/face/agent).
+  agent(signal) {
+    return this.call("POST", "/api/face/agent", {}, signal);
+  }
+  // A reply in Bob's voice: the dashboard's audio (WAV or MP3), as base64 for the bar to play.
+  async speak(text) {
+    const res = await this.fetch(this.base + "/api/face/speak", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + this.token,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ text: String(text).slice(0, 600) }),
+    });
+    if (!res.ok) throw Error(`Bob’s voice didn’t come (HTTP ${res.status}).`);
+    return {
+      mime: res.headers.get("content-type") || "audio/wav",
+      b64: Buffer.from(await res.arrayBuffer()).toString("base64"),
+    };
+  }
   tool(name, args, callId) {
     return this.call("POST", "/api/face/tool", {
       name,

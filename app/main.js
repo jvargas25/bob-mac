@@ -43,6 +43,7 @@ const { windowsApps, openWindowsApp } = require("./windows-apps");
 const Live = require("./realtime");
 // Bob on the Mac (this fork): Jon's dashboard is the brain, this app Bob's body at the desk.
 const BobLive = require("./bob-live");
+const { BobAstra } = require("./bob-astra");
 const { Hands, pickAstra } = require("./astra");
 const { pair: pairDashboard, BobLink } = require("./bob");
 const { BobUpdates, readBuild } = require("./bob-update");
@@ -210,6 +211,10 @@ const packagedPrograms = (name) =>
         name,
         (mac ? "mac" : "win") + "-" + process.arch,
       );
+const localWhisper = () => !!whisper && !whisper.incomplete;
+// Bob with Astra on (Jon, 12/17, chose "Astra at the wheel"): Astra hears him, acts and answers in Bob's voice,
+// with Bob's card and tools (app/bob-astra.js). Off: Bob's voice model talks and hands screen work to Astra.
+const astraWheel = () => config.astra === true && config.astraWheel !== false;
 function packagedWhisper() {
   if (linux || process.env.OPENSKY_WHISPER_PORT) return;
   const server = new WhisperServer(packagedPrograms("whisper"));
@@ -563,6 +568,7 @@ function change(name, value) {
       "localVoice",
       "voice",
       "astra",
+      "astraWheel",
     ].includes(name)
   )
     stop();
@@ -702,6 +708,9 @@ function settings() {
     autoListen: !!config.autoListen,
     quickTurns: !!config.quickTurns,
     astra: config.astra === true,
+    astraWheel: config.astraWheel !== false,
+    // Astra at the wheel hears him through this Mac's speech recognizer.
+    localWhisper: localWhisper(),
     packagedVoice: !!whisper,
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
@@ -713,6 +722,7 @@ function settings() {
 }
 function hearsDirectly() {
   const id = provider();
+  if (id === "bob" && astraWheel()) return !localWhisper();
   return (
     isLive(id) ||
     (id === "openrouter" && !!config.routerAudio) ||
@@ -1065,7 +1075,8 @@ async function show() {
   bar.focus();
   ui("focus");
   // Bob's next session is asked for now, so it's ready when Jon speaks.
-  if (provider() === "bob" && config.bobSecret) {
+  if (provider() === "bob" && config.bobSecret && astraWheel()) warmUp();
+  else if (provider() === "bob" && config.bobSecret) {
     try {
       BobLive.prewarm({
         token: apiKey(),
@@ -1706,7 +1717,7 @@ function connect() {
     openai: OpenAI,
     google: Google,
     api: Live,
-    bob: BobLive,
+    bob: astraWheel() ? BobAstra : BobLive,
     gemini: Gemini,
     routerlive: Gemini,
     here: LocalVision,
@@ -1750,9 +1761,20 @@ function connect() {
         }
       : {}),
     speak: (pcm) => ui("speak", pcm),
+    // Astra at the wheel: a whole reply in Bob's voice from the dashboard.
+    speakFile: (audio) => ui("speakFile", audio),
     hush: () => ui("hush"),
     standBy: () => stop(),
-    localVoice: mode === "chatgpt" && !!config.localVoice,
+    // A turn that couldn't finish: while he's talking, the conversation stays and listens, so he can say what to do
+    // instead (Jon, 12/17: "I couldn't follow up and say, 'You opened an audio file instead of the image'").
+    paused: (message) => {
+      if (!voice) return stop(message);
+      finish(tr(message).replace(/^[^·]*· /, ""), "paused");
+    },
+    // Astra at the wheel hears him here when this Mac has the speech recognizer (Astra takes no audio itself).
+    localVoice:
+      (mode === "chatgpt" && !!config.localVoice) ||
+      (mode === "bob" && astraWheel() && localWhisper()),
     language: languageCode(config.language),
     preferences: [languageInstructions(config.language), config.preferences]
       .filter(Boolean)
@@ -1811,7 +1833,7 @@ function connect() {
   };
   // Bob with Astra: one Astra for the app, kept warm between conversations (Jon, 12/17: a delay before anything
   // happened), doing the screen work he hands it. app/astra.js gives it a fresh thread after a quiet spell.
-  if (mode === "bob" && config.astra === true) {
+  if (mode === "bob" && config.astra === true && !astraWheel()) {
     const hands = (astraHands ??= new Hands(callbacks));
     callbacks.hands = hands;
     callbacks.screenTask = (task, signal) =>
@@ -1967,12 +1989,14 @@ async function startListening(requested, automatic) {
   watchEscape();
   return { capture: !compositor, rate: client.rate || 24000 };
 }
-// Prepare the local CLI during typing. No microphone, frames or prompt are sent.
-ipcMain.on("warm", () => {
+// Prepare the local CLI during typing (and, for Astra at the wheel, when the bar shows). No microphone, frames or
+// prompt are sent.
+ipcMain.on("warm", () => warmUp());
+function warmUp() {
   if (
     waylandOnly ||
     !configured() ||
-    provider() !== "chatgpt" ||
+    !(provider() === "chatgpt" || (provider() === "bob" && astraWheel())) ||
     live ||
     busy ||
     voice
@@ -1996,7 +2020,7 @@ ipcMain.on("warm", () => {
   } catch {
     // Reported when they send the request.
   }
-});
+}
 function runWorkflow(input, voice, failed) {
   shortcuts.reset();
   numbers.clear();
@@ -2397,9 +2421,16 @@ else
       )
         open();
     });
-    function displayChanged() {
+    function displayChanged(_event, _display, changed) {
       if (bar.isDestroyed()) return;
-      if (busy || reviewing() || numbers.active || numberedEpoch === epoch)
+      // Bob, 12/17 (Jon's "Display changed. Ask again." when Music opened): macOS reports the work area moving when
+      // the Dock or menu bar changes. The screen itself is the same, so work goes on.
+      const screenMoved =
+        !Array.isArray(changed) || changed.some((m) => m !== "workArea");
+      if (
+        screenMoved &&
+        (busy || reviewing() || numbers.active || numberedEpoch === epoch)
+      )
         stop(tr("Display changed. Ask again."));
       position();
     }

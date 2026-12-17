@@ -527,6 +527,27 @@ function speakPiece(b64) {
   playing.add(source);
   source.onended = () => playing.delete(source);
 }
+// Astra at the wheel: a whole reply in Bob's voice (WAV or MP3 from the dashboard), through the same player, so
+// hush stops it too.
+async function speakFile(audio) {
+  if (!audio || typeof audio.b64 !== "string") return;
+  voiceOut ||= new AudioContext({ sampleRate: 24000 });
+  const bytes = Uint8Array.from(atob(audio.b64), (c) => c.charCodeAt(0));
+  let buffer;
+  try {
+    buffer = await voiceOut.decodeAudioData(bytes.buffer);
+  } catch {
+    return;
+  }
+  const source = voiceOut.createBufferSource();
+  source.buffer = buffer;
+  source.connect(voiceOut.destination);
+  const at = Math.max(voiceOut.currentTime + 0.02, voiceAt);
+  source.start(at);
+  voiceAt = at + buffer.duration;
+  playing.add(source);
+  source.onended = () => playing.delete(source);
+}
 function hush() {
   for (const source of playing) {
     try {
@@ -542,6 +563,9 @@ sky.on("ui", async (name, data) => {
   switch (name) {
     case "speak":
       if (typeof data === "string") speakPiece(data);
+      break;
+    case "speakFile":
+      speakFile(data);
       break;
     case "hush":
       hush();

@@ -237,3 +237,38 @@ test("a click can hold keys: primary opens a link in a new tab", () => {
   assert.match(NOTE, /hold primary to open a link in a new tab/);
   assert.match(NOTE, /bot check or CAPTCHA, stop/);
 });
+
+test("a task Astra couldn't finish fails alone: the same Astra takes the next one", async () => {
+  const { Mock, made } = transport();
+  let fail = true;
+  const hands = new Hands(
+    {
+      ...callbacks(),
+      act: async () => {
+        if (fail) throw Error("Paused · You took control");
+        return "Executed";
+      },
+    },
+    undefined,
+    Mock,
+  );
+  const first = hands.run("Open Notes.");
+  await until(() => made[0] && turnStarted(made[0]));
+  made[0].onEvent({
+    id: 1,
+    method: "item/tool/call",
+    params: {
+      threadId: "t1",
+      turnId: "turn1",
+      tool: "desktop",
+      arguments: { steps: [{ action: "click", x: 5, y: 5, effect: "none" }] },
+    },
+  });
+  await assert.rejects(first, /You took control/);
+  fail = false;
+  hands.run("Open Notes.").catch(() => {});
+  await tick();
+  assert.equal(made.length, 1, "no new connection");
+  assert.ok(!made[0].closed);
+  hands.close();
+});

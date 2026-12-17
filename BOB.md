@@ -55,6 +55,7 @@ did, then Bob looks at the screen and tells Jon.
 - `app/astra.js`: Astra (the ChatGPT connection held to the newest Astra on its fastest tier), `Hands` (one warm
   Astra per conversation, one task at a time) and the `screen` tool.
 - `app/bar.js`: plays Bob's voice (24 kHz pieces) and stops it when you talk.
+- `app/bob-astra.js`: Astra at the wheel (`test/bob-astra.test.js`).
 - `app/mac-actions.js`: `open_on_mac` and `find_files`, the instant hands (`test/mac-actions.test.js`).
 - `app/bob-update.js`: Bob.app updating himself from his folder (`test/bob-update.test.js`).
 - `bob-builder.json` and `scripts/bob-app.sh`: Bob.app (`com.jvargas.bob`), built on the Mac and put in Applications.
@@ -95,6 +96,30 @@ nothing like the demos."
 "primary"` (new: Opensky's click can hold keys) to open links in new tabs. It stops at bot checks.
 - **Visible:** Astra's progress shows in the bar as "Astra · …". Each screen task's time goes to the dashboard log
   (`mac: screen 6.2s done`).
+
+## Astra at the wheel (12/17)
+
+Jon tried Opensky's own ChatGPT mode next to Bob: "It was a lot faster, and I did prefer that." He chose one shortcut
+with Astra at the wheel and Bob's abilities plugged in. With Astra on, **Astra at the wheel** (Preferences → Voice, on
+by default) makes `BobAstra` (`app/bob-astra.js`) Bob's connection instead of `BobLive`:
+
+- It's Opensky's ChatGPT connection (`Subscription`), held to the newest Astra on its fastest tier, hearing him
+  through this Mac's speech recognizer (Astra takes no audio itself) with Opensky's instant commands.
+- The thread gets Bob's card and tools from the dashboard (`POST /api/face/agent`: who Jon is, his memory, his notes
+  map; notes, phone, calendar, mail, bigger jobs), plus `open_on_mac` and `find_files`. Bob's tools run through
+  `/api/face/tool`, as in a voice session. Without the card (an older dashboard), it's Astra with the Mac's tools.
+- Replies show in the bar and are spoken in Bob's voice (`/api/face/speak`, played by the bar; talking stops it). A
+  bigger job's answer is said when it's quiet, and Astra hears it with the next screen.
+- Bob's context now passes through Jon's ChatGPT plan, not the dashboard's API key.
+
+Fixes for both connections:
+
+- A turn that can't finish (a pause, a refused step) ends only that turn. While he's talking, the conversation stays and
+  keeps listening, so "no, the image" works (`Subscription.stumble` and main.js's `paused`). Opensky's own ChatGPT mode
+  without a handler keeps its old way.
+- A step whose window changed under it gets a fresh screenshot and the model decides again, twice per turn, never a
+  replay.
+- "Display changed" stops work only when the screen itself changes, not when the Dock or menu bar moves the work area.
 
 ## Updates and permissions
 

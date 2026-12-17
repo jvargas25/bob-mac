@@ -354,6 +354,21 @@ const pages = {
           prefs.astra,
           attempt((on) => set("astra", on)),
         ),
+      // Jon, 12/17, chose "Astra at the wheel" after trying Opensky with ChatGPT directly ("a lot faster").
+      prefs.provider === "bob" &&
+        prefs.astra &&
+        toggles(
+          tr("Astra at the wheel"),
+          tr(
+            prefs.astraWheel
+              ? prefs.localWhisper
+                ? "Astra hears you, acts on your screen and answers in Bob’s voice, with Bob’s notes and tools. Fastest."
+                : "Astra needs this Mac’s speech recognizer to hear you: rebuild Bob with cmake installed, or type."
+              : "Bob’s own voice model talks with you and hands screen work to Astra.",
+          ),
+          prefs.astraWheel,
+          attempt((on) => set("astraWheel", on)),
+        ),
       tip(
         prefs.hears === "ai"
           ? tr("{service} hears you directly while you talk.", {

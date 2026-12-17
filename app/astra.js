@@ -10,10 +10,13 @@ const FAST = ["ultrafast", "priority"];
 const SIGN_IN = "Sign in with ChatGPT so Astra can work your screen.";
 // What Astra is told about who's asking (its own instructions are Opensky's, for working a screen).
 // 12/17 (Jon: "The speed is just nothing like the demos"): the quick way first, many steps per look.
-const NOTE = [
-  "Tasks come from Bob, the user's voice assistant, who passes on what the user asked. Do the task on the screen. Then reply in one or two short sentences: what you did, or what stopped you and what is on the screen now. Bob reads your reply to the user.",
+const SPEED = [
   "Be fast. Use the keyboard wherever it's shorter than the mouse: the open action for apps and folders (files, downloads, chrome); in a browser primary+l then an address and Enter, a site's search URL instead of its search box, primary+t for a new tab, a click with hold primary to open a link in a new tab (several in one call), primary+w to close one. Put every step you can predict into one desktop call (up to 8, waits included) and look again only when you can't predict the screen. Don't check what you can already see.",
   "If a site shows a bot check or CAPTCHA, stop and say so: the user does those himself.",
+].join("\n");
+const NOTE = [
+  "Tasks come from Bob, the user's voice assistant, who passes on what the user asked. Do the task on the screen. Then reply in one or two short sentences: what you did, or what stopped you and what is on the screen now. Bob reads your reply to the user.",
+  SPEED,
 ].join("\n");
 // A conversation's Astra starts a fresh thread after a quiet spell or many tasks, so its history doesn't slow it.
 const FRESH_FOR = 15 * 60 * 1000;
@@ -93,6 +96,8 @@ class Hands {
         done: (reply) => settle(null, reply),
         // A failure closes this Astra; the next task starts a new one.
         error: (message) => settle(Error(message)),
+        // A task that couldn't finish: this Astra and its thread stay for the next one.
+        paused: (message) => settle(Error(message)),
       },
       this.Transport,
     );
@@ -155,4 +160,4 @@ const screenTool = {
   },
 };
 
-module.exports = { Astra, Hands, pickAstra, screenTool, SIGN_IN, NOTE };
+module.exports = { Astra, Hands, pickAstra, screenTool, SIGN_IN, NOTE, SPEED };

@@ -15,6 +15,8 @@ const options = {
   quickTurns: flag,
   // Bob on the Mac: GPT-6.3 Astra does the screen work (app/astra.js).
   astra: flag,
+  // With Astra on: Astra at the wheel (hears, acts, answers in Bob's voice), or Bob's voice model with Astra's hands.
+  astraWheel: flag,
   // Bob.app updates himself from his folder (app/bob-update.js).
   bobUpdates: flag,
   reviewMode: (value) => ["matters", "all", "never"].includes(value),

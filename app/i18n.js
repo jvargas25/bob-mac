@@ -1,4 +1,11 @@
 const korean = {
+  "Astra at the wheel": "Astra가 직접 조작",
+  "Astra hears you, acts on your screen and answers in Bob’s voice, with Bob’s notes and tools. Fastest.":
+    "Astra가 듣고 화면을 조작하며 Bob의 목소리로 답합니다. Bob의 노트와 도구도 씁니다. 가장 빠릅니다.",
+  "Astra needs this Mac’s speech recognizer to hear you: rebuild Bob with cmake installed, or type.":
+    "Astra가 들으려면 이 Mac의 음성 인식기가 필요합니다. cmake를 설치하고 Bob을 다시 빌드하거나 입력하세요.",
+  "Bob’s own voice model talks with you and hands screen work to Astra.":
+    "Bob의 음성 모델이 대화하고 화면 작업은 Astra에 맡깁니다.",
   "Bob couldn’t update": "Bob을 업데이트하지 못했습니다",
   "Update Bob automatically": "Bob 자동 업데이트",
   "Every half hour he looks for changes, builds them, and restarts himself when he’s idle.":
@@ -798,6 +805,13 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Astra at the wheel": "由 Astra 主导",
+  "Astra hears you, acts on your screen and answers in Bob’s voice, with Bob’s notes and tools. Fastest.":
+    "Astra 听你说话、操作屏幕，并用 Bob 的声音回答，还能用 Bob 的笔记和工具。最快。",
+  "Astra needs this Mac’s speech recognizer to hear you: rebuild Bob with cmake installed, or type.":
+    "Astra 需要这台 Mac 的语音识别才能听到你：安装 cmake 后重新构建 Bob，或者直接输入。",
+  "Bob’s own voice model talks with you and hands screen work to Astra.":
+    "Bob 自己的语音模型和你交谈，并把屏幕操作交给 Astra。",
   "Bob couldn’t update": "Bob 无法更新",
   "Update Bob automatically": "自动更新 Bob",
   "Every half hour he looks for changes, builds them, and restarts himself when he’s idle.":
@@ -1602,6 +1616,13 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Astra at the wheel": "由 Astra 主導",
+  "Astra hears you, acts on your screen and answers in Bob’s voice, with Bob’s notes and tools. Fastest.":
+    "Astra 聽你說話、操作螢幕，並用 Bob 的聲音回答，還能用 Bob 的筆記和工具。最快。",
+  "Astra needs this Mac’s speech recognizer to hear you: rebuild Bob with cmake installed, or type.":
+    "Astra 需要這台 Mac 的語音辨識才能聽到你：安裝 cmake 後重新建置 Bob，或者直接輸入。",
+  "Bob’s own voice model talks with you and hands screen work to Astra.":
+    "Bob 自己的語音模型和你交談，並把螢幕操作交給 Astra。",
   "Bob couldn’t update": "Bob 無法更新",
   "Update Bob automatically": "自動更新 Bob",
   "Every half hour he looks for changes, builds them, and restarts himself when he’s idle.":

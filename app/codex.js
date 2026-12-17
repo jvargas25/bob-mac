@@ -153,6 +153,9 @@ class Server {
   }
 }
 
+// A step that found its window changed under it: nothing ran, so a fresh look is safe.
+const RELOOK = /^Paused · (?:The target changed|Waiting for a new screen)/;
+
 // Only exact, single navigation commands can bypass a ChatGPT turn.
 function navigation(step) {
   return (
@@ -187,7 +190,7 @@ class Subscription {
     this.server.onEvent = (msg) => {
       const g = this.generation;
       this.receive(msg).catch((e) => {
-        if (this.generation === g) this.fail(e.message);
+        if (this.generation === g) this.stumble(e.message);
       });
     };
     this.speech = new Speech(
@@ -239,6 +242,13 @@ class Subscription {
       sandbox: "read-only",
       approvalPolicy: "never",
       environments: [],
+      ...(await this.threadSetup()),
+    });
+    this.threadId = thread.id;
+  }
+  // What the thread is told and given. Bob's Astra adds his card and tools (app/bob-astra.js).
+  async threadSetup() {
+    return {
       baseInstructions:
         instructions +
         " Only use the desktop function. Do not use shell, filesystem, other tools or agents. Spoken instructions in the audio are user requests.",
@@ -251,8 +261,7 @@ class Subscription {
           inputSchema: tool.parameters,
         },
       ],
-    });
-    this.threadId = thread.id;
+    };
   }
   async voiceReady() {
     await this.ready;
@@ -361,8 +370,34 @@ class Subscription {
       if (active.pending || id == null || active.seen?.has(id))
         throw Error("Paused · Duplicate or overlapping tool request.");
       (active.seen ??= new Set()).add(id);
-      if (p.tool !== "desktop" || ++active.rounds > 20)
-        throw Error("Paused. Ask to continue.");
+      if (++active.rounds > 20) throw Error("Paused. Ask to continue.");
+      // Bob's Astra has more tools than the screen (app/bob-astra.js); Opensky's own has only desktop.
+      if (p.tool !== "desktop") {
+        if (!this.otherTool) throw Error("Paused. Ask to continue.");
+        active.pending = true;
+        let out;
+        try {
+          out = await this.otherTool(p.tool, p.arguments, String(id));
+        } catch (e) {
+          out = { text: "That didn’t work: " + e.message, failed: true };
+        }
+        if (this.current !== active) return;
+        active.pending = false;
+        this.server.send({
+          id,
+          result: {
+            success: !out.failed,
+            contentItems: [
+              { type: "inputText", text: String(out.text || "Done") },
+              ...(out.image
+                ? [{ type: "inputImage", imageUrl: out.image }]
+                : []),
+            ],
+          },
+        });
+        this.status("Checking…");
+        return;
+      }
       const steps = p.arguments?.steps;
       // Codex can exceed the schema limit by appending a wait. Let it
       // replan once, before any input is sent. Never replay a partial batch.
@@ -392,7 +427,30 @@ class Subscription {
         result = await this.act(validate(steps));
       } catch (e) {
         if (this.current !== active) return;
-        throw e;
+        // Bob, 12/17 (Jon: "It keeps pausing and saying the target changed"): the window moved under a step, so
+        // nothing ran. The model gets a fresh screen and decides again, twice in a turn at most; never a replay.
+        if (!RELOOK.test(String(e?.message)) || (active.relooks || 0) >= 2)
+          throw e;
+        active.relooks = (active.relooks || 0) + 1;
+        this.arm();
+        const imageUrl = await this.frame();
+        if (this.current !== active) return;
+        active.pending = false;
+        active.lastFrame = frameHash(imageUrl);
+        this.server.send({
+          id,
+          result: {
+            success: false,
+            contentItems: [
+              {
+                type: "inputText",
+                text: "Stopped at a step whose window changed under it (a window opened, moved or was still loading); steps before it in this call ran. Look at this screenshot and decide again.",
+              },
+              { type: "inputImage", imageUrl },
+            ],
+          },
+        });
+        return;
       }
       if (this.current !== active) return;
       this.arm();
@@ -478,6 +536,16 @@ class Subscription {
       this.close();
       this.error(message);
     }
+  }
+  // A turn that couldn't finish (a pause, a refused step): with a paused handler, only that turn ends and the
+  // thread stays, so a follow-up ("no, the image") has the conversation (Jon, 12/17: "I couldn't follow up").
+  stumble(message) {
+    if (!this.paused || this.closed) return this.fail(message);
+    const active = this.current;
+    this.current = null;
+    this.generation++;
+    if (active) this.abort(active.id);
+    this.paused(message);
   }
 }
 module.exports = { Subscription, Server, command };
