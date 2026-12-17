@@ -585,6 +585,26 @@ const pages = {
     ];
   },
   updates() {
+    // Bob.app (Jon, 12/17: "auto deploy new changes"): he pulls and builds his own updates.
+    if (prefs.bob)
+      return [
+        row("Bob " + prefs.bob.commit, prefs.updateProgress, ""),
+        toggles(
+          tr("Update Bob automatically"),
+          tr(
+            "Every half hour he looks for changes, builds them, and restarts himself when he’s idle.",
+          ),
+          prefs.bob.updates,
+          attempt((on) => set("bobUpdates", on)),
+        ),
+        two(
+          btn(
+            "sec",
+            tr("Check now"),
+            quietly(() => sky.invoke("checkUpdates")),
+          ),
+        ),
+      ];
     return [
       row("Opensky " + prefs.version, prefs.updateProgress, ""),
       prefs.packaged &&

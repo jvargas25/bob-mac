@@ -44,7 +44,8 @@ const Live = require("./realtime");
 // Bob on the Mac (this fork): Jon's dashboard is the brain, this app Bob's body at the desk.
 const BobLive = require("./bob-live");
 const { Hands, pickAstra } = require("./astra");
-const { pair: pairDashboard } = require("./bob");
+const { pair: pairDashboard, BobLink } = require("./bob");
+const { BobUpdates, readBuild } = require("./bob-update");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
 const MiniCPM = require("./minicpm");
@@ -466,10 +467,54 @@ const updates = new Updates({
   },
 });
 let updateProgress = "";
+// Bob.app (scripts/bob-app.sh) updates himself from the folder he was built from (app/bob-update.js), never from
+// Opensky's releases, which would put plain Opensky in his place.
+const bobBuild = app.isPackaged
+  ? readBuild(path.join(process.resourcesPath, "bob-build.json"))
+  : null;
+let bobUpdates = null;
+function startBobUpdates() {
+  bobUpdates = new BobUpdates({
+    build: bobBuild,
+    logFile: path.join(app.getPath("logs"), "update.log"),
+    // Never while he's talking, working, asking or being set up.
+    idle: () =>
+      !live &&
+      !busy &&
+      !voice &&
+      !reviewing() &&
+      !setup?.active &&
+      !astraSetup &&
+      !pairing,
+    quit: () => app.quit(),
+    log: bobLog,
+    failed: (message) => {
+      if (Notification.isSupported())
+        new Notification({
+          title: tr("Bob couldn’t update"),
+          body: message,
+        }).show();
+    },
+    progress: (text) => {
+      updateProgress = tr(text);
+      refreshSettings();
+    },
+  });
+  bobUpdates.schedule(config.bobUpdates !== false);
+}
+// How an update went, in the dashboard's log too.
+function bobLog(line) {
+  try {
+    const token = readKey("bob", config, safeStorage, providerEnv);
+    if (token) new BobLink({ url: config.bobUrl, token }).log(line);
+  } catch {
+    // Not paired: the update log on the Mac has it.
+  }
+}
 // Name GitHub before the first daily check. The bar shows this only when it
 // has nothing else to say, so it comes back until someone answers.
 function tellAboutUpdates() {
-  if (waylandOnly || !config.onboarded || setup?.active) return;
+  if (waylandOnly || bobBuild || !config.onboarded || setup?.active) return;
   if (!updates.shouldTell(config.automaticUpdates)) return;
   ui("offer", {
     title: tr("Opensky checks for updates"),
@@ -481,6 +526,7 @@ function tellAboutUpdates() {
   });
 }
 async function checkForUpdates() {
+  if (bobUpdates) return void (await bobUpdates.check());
   await updates.check();
 }
 function write(next) {
@@ -501,7 +547,8 @@ function change(name, value) {
   if (name === "autoListen" && value && config.voice === false)
     throw Error("Turn on Voice first.");
   write(next);
-  if (name === "automaticUpdates") updates.schedule(value);
+  if (name === "automaticUpdates" && !bobBuild) updates.schedule(value);
+  if (name === "bobUpdates") bobUpdates?.schedule(value);
   if (name === "show") applyPresence();
   // These shape a session, so the next request starts a new one.
   if (
@@ -611,6 +658,13 @@ function settings() {
     version: app.getVersion(),
     packaged: app.isPackaged,
     automaticUpdates: config.automaticUpdates === true,
+    // A Bob.app that updates himself: which build, and whether he does.
+    bob: bobBuild
+      ? {
+          commit: bobBuild.commit.slice(0, 7),
+          updates: config.bobUpdates !== false,
+        }
+      : null,
     updateProgress,
     provider: connection,
     configured: configured(),
@@ -2314,7 +2368,10 @@ else
       });
     presence = new Presence({ state: presenceState, choose, open: show, tr });
     applyPresence();
-    if (!waylandOnly) updates.schedule(config.automaticUpdates);
+    if (!waylandOnly) {
+      if (bobBuild) startBobUpdates();
+      else updates.schedule(config.automaticUpdates);
+    }
     // macOS activates the app on its first launch. That must not reveal a
     // login start; a later Dock click still opens the bar.
     app.on("activate", (_, visible) => {

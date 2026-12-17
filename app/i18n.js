@@ -1,4 +1,13 @@
 const korean = {
+  "Bob couldn’t update": "Bob을 업데이트하지 못했습니다",
+  "Update Bob automatically": "Bob 자동 업데이트",
+  "Every half hour he looks for changes, builds them, and restarts himself when he’s idle.":
+    "30분마다 변경 사항을 확인해 빌드하고, 쉬고 있을 때 스스로 다시 시작합니다.",
+  "Checking for a new Bob…": "새 Bob을 확인하는 중…",
+  "Bob is up to date.": "Bob이 최신 상태입니다.",
+  "Building the new Bob…": "새 Bob을 빌드하는 중…",
+  "A new Bob is ready. It goes in the next time he’s idle.":
+    "새 Bob이 준비되었습니다. 다음에 쉬고 있을 때 적용됩니다.",
   "Setting up Astra": "Astra 설정 중",
   "If your browser opens, sign in with ChatGPT there.":
     "브라우저가 열리면 그곳에서 ChatGPT로 로그인하세요.",
@@ -789,6 +798,15 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Bob couldn’t update": "Bob 无法更新",
+  "Update Bob automatically": "自动更新 Bob",
+  "Every half hour he looks for changes, builds them, and restarts himself when he’s idle.":
+    "每半小时检查一次更改并构建，空闲时自行重启。",
+  "Checking for a new Bob…": "正在检查新版 Bob…",
+  "Bob is up to date.": "Bob 已是最新版本。",
+  "Building the new Bob…": "正在构建新版 Bob…",
+  "A new Bob is ready. It goes in the next time he’s idle.":
+    "新版 Bob 已就绪，会在下次空闲时安装。",
   "Setting up Astra": "正在设置 Astra",
   "If your browser opens, sign in with ChatGPT there.":
     "如果浏览器打开，请在那里登录 ChatGPT。",
@@ -1584,6 +1602,15 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Bob couldn’t update": "Bob 無法更新",
+  "Update Bob automatically": "自動更新 Bob",
+  "Every half hour he looks for changes, builds them, and restarts himself when he’s idle.":
+    "每半小時檢查一次變更並建置，閒置時自行重新啟動。",
+  "Checking for a new Bob…": "正在檢查新版 Bob…",
+  "Bob is up to date.": "Bob 已是最新版本。",
+  "Building the new Bob…": "正在建置新版 Bob…",
+  "A new Bob is ready. It goes in the next time he’s idle.":
+    "新版 Bob 已就緒，會在下次閒置時安裝。",
   "Setting up Astra": "正在設定 Astra",
   "If your browser opens, sign in with ChatGPT there.":
     "如果瀏覽器開啟，請在那裡登入 ChatGPT。",

@@ -15,6 +15,8 @@ const options = {
   quickTurns: flag,
   // Bob on the Mac: GPT-6.3 Astra does the screen work (app/astra.js).
   astra: flag,
+  // Bob.app updates himself from his folder (app/bob-update.js).
+  bobUpdates: flag,
   reviewMode: (value) => ["matters", "all", "never"].includes(value),
   speed: (value) => ["", "priority", "ultrafast"].includes(value),
   pointerMode: (value) => value === pointerMode(value),

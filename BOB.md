@@ -55,6 +55,7 @@ did, then Bob looks at the screen and tells Jon.
 - `app/astra.js`: Astra (the ChatGPT connection held to the newest Astra on its fastest tier), `Hands` (one warm
   Astra per conversation, one task at a time) and the `screen` tool.
 - `app/bar.js`: plays Bob's voice (24 kHz pieces) and stops it when you talk.
+- `app/bob-update.js`: Bob.app updating himself from his folder (`test/bob-update.test.js`).
 - `bob-builder.json` and `scripts/bob-app.sh`: Bob.app (`com.jvargas.bob`), built on the Mac and put in Applications.
 - `test/bob.test.js`: pairing, the link, and the session with fakes; `test/astra.test.js`: Astra's pick and
   hand-off.
@@ -64,17 +65,40 @@ did, then Bob looks at the screen and tells Jon.
 Bob runs as his own app, **Bob.app**, so macOS gives its permissions to Bob. (Started with `npm start`, the app
 borrows Terminal's permissions instead, and granting Electron doesn't help.)
 
-1. Once, in Terminal: `cd ~/bob-mac && bash scripts/bob-app.sh`. It builds Bob.app for this Mac (signed for this
-   Mac only), puts it in Applications and opens it. Run it again after pulling changes. It also builds Opensky's
+1. Once, in Terminal: `cd ~/bob-mac && bash scripts/bob-app.sh`. It builds Bob.app for this Mac, puts it in
+   Applications and opens it. After that Bob updates himself (below). It also builds Opensky's
    local speech recognizer (whisper.cpp, which needs cmake: installed with Homebrew when that's there), for instant
    commands and spoken approvals; without cmake Bob still works, without those.
 2. First launch: the bar shows a code and the dashboard opens. Approve **Bob on the Mac** there with that code.
 3. macOS asks for the microphone. For Screen Recording and Accessibility, use **Turn on access** in Bob's menu, switch
-   on **Bob** in System Settings, then **Quit & Reopen**. A rebuild can ask for them again.
+   on **Bob** in System Settings, then **Quit & Reopen**. Updates keep them (below).
 4. From then on, open Bob from Applications, the Dock or Spotlight, and press Ctrl+Space to talk. **Start at
    login** is in Bob's Preferences.
 
 The dashboard address defaults to Jon's; set `bobUrl` in the app's preferences file to use another.
+
+## Updates and permissions
+
+Jon, 12/17: "can you auto deploy new changes without me having to rebuild the app myself every time? and without
+having to grant permissions again and again?"
+
+- **Signing:** `bob-app.sh` signs Bob.app with **Bob Local Signing**, a self-signed code-signing certificate it makes
+  once in the login keychain (no Apple developer account). macOS ties the microphone, Screen Recording and
+  Accessibility to an app's signature, and with this one every build is the same Bob to it, so permissions stay
+  through updates. Ad-hoc signing made each build a new app, so macOS listed Bob as allowed and still refused him.
+  Moving from an ad-hoc build to the certificate clears the old grants once (`tccutil reset … com.jvargas.bob`), so
+  macOS asks one last time. The first time codesign uses the key, macOS may ask for the Mac password: choose
+  **Always Allow**. If the certificate can't be made or used, the build falls back to ad hoc and says so.
+- **Updating:** the build writes `Contents/Resources/bob-build.json` (its folder, branch, commit, and a `PATH` with
+  this Mac's node). Bob.app checks that branch two minutes after it starts and every half hour (`app/bob-update.js`).
+  When there are new commits it fast-forwards the folder, runs `bob-app.sh --build`, and when he's idle (not
+  listening, working, asking or being set up) launches `bob-app.sh --install PID` and quits. That step waits for him to
+  exit, puts the new app in place and opens it. It never merges over hand-made changes, other commits or another
+  branch: it skips and says why once. A build that fails isn't tried again until there's a newer commit. Fetch
+  failures (offline) are tried next time. Each step goes to the dashboard's log (`mac: update …`) and
+  `~/Library/Logs/Bob/update.log`. A failure also shows a notification.
+- **Settings → Updates** shows the build, **Update Bob automatically** (on by default), and **Check now**. Opensky's
+  own release updater is off in Bob.app: it would put plain Opensky in his place.
 
 ## Keeping up with Opensky
 
