@@ -59,12 +59,17 @@ class BobLink {
     return reply(res);
   }
   // A voice session the dashboard makes: Bob's card, voice and tools, plus this app's own (run here).
-  secret(tools, instructions) {
-    return this.call("POST", "/api/face/secret", {
-      surface: "mac",
-      client_tools: tools,
-      client_instructions: instructions,
-    });
+  secret(tools, instructions, signal) {
+    return this.call(
+      "POST",
+      "/api/face/secret",
+      {
+        surface: "mac",
+        client_tools: tools,
+        client_instructions: instructions,
+      },
+      signal,
+    );
   }
   tool(name, args, callId) {
     return this.call("POST", "/api/face/tool", {
@@ -72,6 +77,12 @@ class BobLink {
       arguments: args,
       call_id: callId,
     });
+  }
+  // A line for the dashboard's server log, so a failure here leaves a trace there (events, never words said).
+  log(line) {
+    return this.call("POST", "/api/face/log", {
+      line: "mac: " + String(line).slice(0, 280),
+    }).catch(() => {});
   }
   ack(id) {
     return this.call(

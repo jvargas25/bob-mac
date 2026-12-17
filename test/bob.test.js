@@ -175,6 +175,7 @@ function setup(tools = {}) {
     statuses: [],
     toolCalls: [],
     acks: [],
+    logged: [],
   };
   let answer;
   const link = {
@@ -188,6 +189,7 @@ function setup(tools = {}) {
       return () => {};
     },
     ack: async (id) => out.acks.push(id),
+    log: (line) => out.logged.push(line),
   };
   const client = new BobLive(
     "tok",
@@ -399,4 +401,66 @@ test("a session the dashboard won't start says why", async () => {
   assert.deepEqual(errors, [
     "Add an OpenAI API key in Settings → Bob Face first.",
   ]);
+});
+
+test("a slow dashboard isn't a lost connection: only the last 3 seconds of microphone wait for the session", () => {
+  const { client, ws, out } = setup();
+  for (let i = 0; i < 1000; i++) client.audio(new Uint8Array([i % 256, 0]));
+  assert.deepEqual(
+    out.errors,
+    [],
+    "20 seconds of audio before the session: no “Connection timed out”",
+  );
+  const held = client.queue.filter(
+    (q) => q.type === "input_audio_buffer.append",
+  );
+  assert.equal(held.length, 150);
+  assert.equal(
+    JSON.parse(held.at(-1).json).audio,
+    Buffer.from([999 % 256, 0]).toString("base64"),
+    "the latest kept",
+  );
+  ws.open();
+  assert.equal(
+    ws.sent.filter((m) => m.type === "input_audio_buffer.append").length,
+    150,
+  );
+});
+
+test("a dashboard that never makes the session says so plainly", async () => {
+  const errors = [];
+  const link = {
+    secret: async (_t, _n, signal) =>
+      new Promise((_, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason)),
+      ),
+    events: () => () => {},
+    ack: async () => {},
+  };
+  const { setTimeout: wait } = require("node:timers/promises");
+  const realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = () => realTimeout.call(AbortSignal, 5);
+  try {
+    new BobLive("tok", {
+      link,
+      preferences: "",
+      status: () => {},
+      error: (s) => errors.push(s),
+      cancel: () => {},
+      done: () => {},
+    });
+    await wait(40);
+  } finally {
+    AbortSignal.timeout = realTimeout;
+  }
+  assert.deepEqual(errors, [
+    "Bob’s dashboard took too long to start the conversation. Try again.",
+  ]);
+});
+
+test("a session that stops tells the dashboard's log why", () => {
+  const { client, out } = setup();
+  client.fail("Disconnected. Try again.");
+  assert.deepEqual(out.logged, ["session stopped: Disconnected. Try again."]);
+  assert.deepEqual(out.errors, ["Disconnected. Try again."]);
 });

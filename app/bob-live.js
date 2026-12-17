@@ -11,6 +11,10 @@ const { BobLink } = require("./bob");
 // How the screen tool works, for Bob's session (the dashboard adds it after Bob's own card).
 const DESKTOP_NOTE = `desktop runs here, on ${process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : "Windows"}, with the real pointer and keys. Use the latest screenshot, and ignore the app's own floating bar. Positions are 0 to 1000 on each axis, origin top left. Batch the steps you can predict, then look at the result. Shortcuts: primary+l, primary+c and so on (primary is Cmd or Ctrl), enter, tab, escape, arrows. open takes a listed app name; otherwise use the system search. Never enter passwords, run terminal commands, or change security settings. On a step that sends, buys, deletes, publishes, moves or agrees to something, set its effect: the app shows him and waits for his answer. Never say it's done without seeing it done.`;
 
+// How long the dashboard may take to make a session (it can take seconds while it reindexes Jon's notes).
+const SESSION_WAIT = 30_000;
+// While it does, the microphone keeps going: the last 3 seconds of it are kept (50 pieces a second).
+const HELD_AUDIO = 150;
 // Tools that end the turn without a word (noise, a sign-off).
 const QUIET = new Set(["wait_for_user", "stand_by"]);
 // What the bar says while a tool runs on the dashboard.
@@ -29,33 +33,52 @@ function sessionSocket(link, box) {
     readyState = 0;
     constructor() {
       super();
-      link.secret([desktop], DESKTOP_NOTE).then(
-        (session) => {
-          if (this.closed) return;
-          const url = String(session?.urls?.ws || "");
-          if (!session?.value || !url.startsWith("wss://"))
-            return box.live?.fail(
-              "Bob’s dashboard didn’t start a voice session.",
+      link
+        .secret([desktop], DESKTOP_NOTE, AbortSignal.timeout(SESSION_WAIT))
+        .then(
+          (session) => {
+            if (this.closed) return;
+            const url = String(session?.urls?.ws || "");
+            if (!session?.value || !url.startsWith("wss://"))
+              return box.live?.fail(
+                "Bob’s dashboard didn’t start a voice session.",
+              );
+            const ws = (this.ws = new WebSocket(url, {
+              headers: { Authorization: "Bearer " + session.value },
+              perMessageDeflate: false,
+              handshakeTimeout: 10000,
+            }));
+            for (const name of [
+              "message",
+              "error",
+              "close",
+              "unexpected-response",
+            ])
+              ws.on(name, (...args) => this.emit(name, ...args));
+            // What OpenAI's side said, for the dashboard's log (Opensky's messages keep only a summary).
+            ws.on("error", (e) =>
+              link.log?.(`realtime error ${e?.code || e?.message || ""}`),
             );
-          const ws = (this.ws = new WebSocket(url, {
-            headers: { Authorization: "Bearer " + session.value },
-            perMessageDeflate: false,
-            handshakeTimeout: 10000,
-          }));
-          for (const name of [
-            "message",
-            "error",
-            "close",
-            "unexpected-response",
-          ])
-            ws.on(name, (...args) => this.emit(name, ...args));
-          ws.on("open", () => {
-            this.readyState = 1;
-            this.emit("open");
-          });
-        },
-        (error) => box.live?.fail(error.message),
-      );
+            ws.on("unexpected-response", (_, res) =>
+              link.log?.(`realtime refused ${res?.statusCode}`),
+            );
+            ws.on("close", (code, reason) =>
+              link.log?.(
+                `realtime closed ${code} ${String(reason || "").slice(0, 120)}`,
+              ),
+            );
+            ws.on("open", () => {
+              this.readyState = 1;
+              this.emit("open");
+            });
+          },
+          (error) =>
+            box.live?.fail(
+              error?.name === "TimeoutError"
+                ? "Bob’s dashboard took too long to start the conversation. Try again."
+                : error.message,
+            ),
+        );
     }
     send(json) {
       this.ws?.send(json);
@@ -100,6 +123,24 @@ class BobLive extends Live {
         },
       },
     };
+  }
+  // Live gives up after 500 queued messages (10 seconds of microphone) and calls it a lost connection. Until
+  // the session opens, only the latest audio is kept, so a slow dashboard isn't mistaken for no connection.
+  send(type, data = {}) {
+    if (
+      type === "input_audio_buffer.append" &&
+      !this.closed &&
+      this.ws.readyState !== 1
+    ) {
+      let held = 0;
+      for (const item of this.queue) if (item.type === type) held++;
+      if (held >= HELD_AUDIO)
+        this.queue.splice(
+          this.queue.findIndex((item) => item.type === type),
+          1,
+        );
+    }
+    return super.send(type, data);
   }
   handles(name) {
     return typeof name === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(name);
@@ -200,6 +241,10 @@ class BobLive extends Live {
     this.rounds = 0;
     this.requestResponse(this.generation);
     this.link.ack(a.id);
+  }
+  fail(message) {
+    if (!this.closed) this.link?.log?.(`session stopped: ${message}`);
+    super.fail(message);
   }
   close() {
     this.stopEvents?.();
