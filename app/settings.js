@@ -342,6 +342,18 @@ const pages = {
           prefs.quickTurns,
           attempt((on) => set("quickTurns", on)),
         ),
+      // Bob on the Mac (Jon, 12/17: "Do Astra first"): who works the screen while Bob talks.
+      prefs.provider === "bob" &&
+        toggles(
+          tr("Astra works the screen"),
+          tr(
+            prefs.astra
+              ? "Bob hands clicks and typing to GPT-6.3 Astra through your ChatGPT plan."
+              : "Bob clicks and types himself.",
+          ),
+          prefs.astra,
+          attempt((on) => set("astra", on)),
+        ),
       tip(
         prefs.hears === "ai"
           ? tr("{service} hears you directly while you talk.", {

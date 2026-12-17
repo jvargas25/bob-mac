@@ -1,4 +1,24 @@
 const korean = {
+  "Setting up Astra": "Astra 설정 중",
+  "If your browser opens, sign in with ChatGPT there.":
+    "브라우저가 열리면 그곳에서 ChatGPT로 로그인하세요.",
+  "This ChatGPT account doesn’t offer GPT-6.3 Astra.":
+    "이 ChatGPT 계정에서는 GPT-6.3 Astra를 사용할 수 없습니다.",
+  "Astra is ready": "Astra 준비 완료",
+  "Bob now hands screen work to {model}.":
+    "이제 Bob이 화면 작업을 {model}에 맡깁니다.",
+  "Astra isn’t set up": "Astra가 설정되지 않았습니다",
+  "Let Astra work your screen?": "Astra가 화면을 조작하게 할까요?",
+  "Bob keeps talking and hands clicks and typing to GPT-6.3 Astra, on ChatGPT’s fastest tier. It uses your ChatGPT plan; you sign in once.":
+    "Bob은 계속 대화하고, 클릭과 입력은 ChatGPT의 가장 빠른 등급에서 GPT-6.3 Astra가 맡습니다. ChatGPT 요금제를 사용하며 로그인은 한 번만 하면 됩니다.",
+  "Set up": "설정",
+  "Astra needs ChatGPT": "Astra에는 ChatGPT가 필요합니다",
+  "Sign in with ChatGPT so Astra can work your screen.":
+    "Astra가 화면을 조작할 수 있도록 ChatGPT로 로그인하세요.",
+  "Astra works the screen": "Astra가 화면 조작",
+  "Bob hands clicks and typing to GPT-6.3 Astra through your ChatGPT plan.":
+    "Bob이 ChatGPT 요금제를 통해 클릭과 입력을 GPT-6.3 Astra에 맡깁니다.",
+  "Bob clicks and types himself.": "Bob이 직접 클릭하고 입력합니다.",
   // Bob on the Mac (this fork).
   "Answer quickly": "빠르게 답하기",
   "Bob answers after a short pause. He may cut in if you stop mid-thought.":
@@ -769,6 +789,26 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Setting up Astra": "正在设置 Astra",
+  "If your browser opens, sign in with ChatGPT there.":
+    "如果浏览器打开，请在那里登录 ChatGPT。",
+  "This ChatGPT account doesn’t offer GPT-6.3 Astra.":
+    "此 ChatGPT 账户不提供 GPT-6.3 Astra。",
+  "Astra is ready": "Astra 已就绪",
+  "Bob now hands screen work to {model}.":
+    "Bob 现在把屏幕上的操作交给 {model}。",
+  "Astra isn’t set up": "Astra 尚未设置",
+  "Let Astra work your screen?": "让 Astra 操作你的屏幕？",
+  "Bob keeps talking and hands clicks and typing to GPT-6.3 Astra, on ChatGPT’s fastest tier. It uses your ChatGPT plan; you sign in once.":
+    "Bob 继续和你交谈，点击和输入交给 GPT-6.3 Astra，使用 ChatGPT 最快的档位。它使用你的 ChatGPT 套餐，只需登录一次。",
+  "Set up": "设置",
+  "Astra needs ChatGPT": "Astra 需要 ChatGPT",
+  "Sign in with ChatGPT so Astra can work your screen.":
+    "请登录 ChatGPT，让 Astra 可以操作你的屏幕。",
+  "Astra works the screen": "由 Astra 操作屏幕",
+  "Bob hands clicks and typing to GPT-6.3 Astra through your ChatGPT plan.":
+    "Bob 通过你的 ChatGPT 套餐把点击和输入交给 GPT-6.3 Astra。",
+  "Bob clicks and types himself.": "Bob 自己点击和输入。",
   // Bob on the Mac (this fork).
   "Answer quickly": "快速回答",
   "Bob answers after a short pause. He may cut in if you stop mid-thought.":
@@ -1544,6 +1584,26 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Setting up Astra": "正在設定 Astra",
+  "If your browser opens, sign in with ChatGPT there.":
+    "如果瀏覽器開啟，請在那裡登入 ChatGPT。",
+  "This ChatGPT account doesn’t offer GPT-6.3 Astra.":
+    "此 ChatGPT 帳號不提供 GPT-6.3 Astra。",
+  "Astra is ready": "Astra 已就緒",
+  "Bob now hands screen work to {model}.":
+    "Bob 現在把螢幕上的操作交給 {model}。",
+  "Astra isn’t set up": "Astra 尚未設定",
+  "Let Astra work your screen?": "讓 Astra 操作你的螢幕？",
+  "Bob keeps talking and hands clicks and typing to GPT-6.3 Astra, on ChatGPT’s fastest tier. It uses your ChatGPT plan; you sign in once.":
+    "Bob 繼續和你交談，點擊和輸入交給 GPT-6.3 Astra，使用 ChatGPT 最快的等級。它使用你的 ChatGPT 方案，只需登入一次。",
+  "Set up": "設定",
+  "Astra needs ChatGPT": "Astra 需要 ChatGPT",
+  "Sign in with ChatGPT so Astra can work your screen.":
+    "請登入 ChatGPT，讓 Astra 可以操作你的螢幕。",
+  "Astra works the screen": "由 Astra 操作螢幕",
+  "Bob hands clicks and typing to GPT-6.3 Astra through your ChatGPT plan.":
+    "Bob 透過你的 ChatGPT 方案把點擊和輸入交給 GPT-6.3 Astra。",
+  "Bob clicks and types himself.": "Bob 自己點擊和輸入。",
   // Bob on the Mac (this fork).
   "Answer quickly": "快速回答",
   "Bob answers after a short pause. He may cut in if you stop mid-thought.":

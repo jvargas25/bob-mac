@@ -43,6 +43,7 @@ const { windowsApps, openWindowsApp } = require("./windows-apps");
 const Live = require("./realtime");
 // Bob on the Mac (this fork): Jon's dashboard is the brain, this app Bob's body at the desk.
 const BobLive = require("./bob-live");
+const { Hands, pickAstra } = require("./astra");
 const { pair: pairDashboard } = require("./bob");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -488,6 +489,12 @@ function write(next) {
 }
 // The text of a setting's window never decides more than that setting.
 function change(name, value) {
+  // Astra goes on only once ChatGPT is signed in and offers it.
+  if (name === "astra" && value === true) {
+    setOption(config, name, value);
+    setupAstra();
+    return settings();
+  }
   const next = setOption(config, name, value);
   // Sharing names is a choice for the current AI. Voice off means off.
   if (name === "voice" && !value) next.autoListen = false;
@@ -498,11 +505,95 @@ function change(name, value) {
   if (name === "show") applyPresence();
   // These shape a session, so the next request starts a new one.
   if (
-    ["language", "preferences", "speed", "localVoice", "voice"].includes(name)
+    [
+      "language",
+      "preferences",
+      "speed",
+      "localVoice",
+      "voice",
+      "astra",
+    ].includes(name)
   )
     stop();
   refreshSettings();
   return settings();
+}
+// Astra (Jon, 12/17: "Do Astra first ... fast mode with astra"): Bob keeps talking and hands screen work to
+// GPT-6.3 Astra through ChatGPT. Turning it on gets ChatGPT's connector if it's missing and signs in once; the
+// newest Astra and its fastest tier are picked again for each conversation (app/astra.js).
+let astraSetup = null,
+  astraSignIn = false;
+function setupAstra() {
+  if (astraSetup) return astraSetup;
+  // Set before show() runs, so the bar doesn't offer what's already being set up.
+  astraSetup = Promise.resolve()
+    .then(async () => {
+      await show();
+      end("notice", {
+        title: tr("Setting up Astra"),
+        text: tr("If your browser opens, sign in with ChatGPT there."),
+        right: { label: tr("OK"), act: "dismiss" },
+      });
+      try {
+        codex.command();
+      } catch {
+        await installConnector({ progress: () => {} }).catch(() => {
+          throw Error(
+            tr(
+              "The ChatGPT connector couldn’t be downloaded. Check your internet connection.",
+            ),
+          );
+        });
+      }
+      const pick = pickAstra(await account(true));
+      if (!pick)
+        throw Error(tr("This ChatGPT account doesn’t offer GPT-6.3 Astra."));
+      astraSignIn = false;
+      write({ ...config, astra: true });
+      stop();
+      refreshSettings();
+      end("notice", {
+        title: tr("Astra is ready"),
+        text: tr("Bob now hands screen work to {model}.", {
+          model: pick.tier ? `${pick.model} (${pick.tier})` : pick.model,
+        }),
+        right: { label: tr("OK"), act: "dismiss" },
+      });
+    })
+    .catch((error) => {
+      refreshSettings();
+      end("notice", {
+        title: tr("Astra isn’t set up"),
+        text: error.message,
+        right: { label: tr("OK"), act: "dismiss" },
+      });
+    })
+    .finally(() => {
+      astraSetup = null;
+    });
+  return astraSetup;
+}
+// Offered once Bob is paired, and again when ChatGPT needs signing in. The bar shows it only when it has
+// nothing else to say.
+function offerAstra() {
+  if (waylandOnly || provider() !== "bob" || !config.bobSecret || astraSetup)
+    return;
+  if (config.astra === undefined)
+    ui("offer", {
+      title: tr("Let Astra work your screen?"),
+      text: tr(
+        "Bob keeps talking and hands clicks and typing to GPT-6.3 Astra, on ChatGPT’s fastest tier. It uses your ChatGPT plan; you sign in once.",
+      ),
+      left: { label: tr("Not now"), act: "astra:off" },
+      right: { label: tr("Set up"), act: "astra:on" },
+    });
+  else if (config.astra === true && astraSignIn)
+    ui("offer", {
+      title: tr("Astra needs ChatGPT"),
+      text: tr("Sign in with ChatGPT so Astra can work your screen."),
+      left: { label: tr("Not now"), act: "dismiss" },
+      right: { label: tr("Sign in"), act: "astra:on" },
+    });
 }
 function settings() {
   if (waylandOnly)
@@ -551,6 +642,7 @@ function settings() {
     voice: config.voice !== false,
     autoListen: !!config.autoListen,
     quickTurns: !!config.quickTurns,
+    astra: config.astra === true,
     packagedVoice: !!whisper,
     onboarded: !!config.onboarded,
     setupStep: config.setupStep || "",
@@ -916,13 +1008,18 @@ async function show() {
   // Bob's next session is asked for now, so it's ready when Jon speaks.
   if (provider() === "bob" && config.bobSecret) {
     try {
-      BobLive.prewarm({ token: apiKey(), url: config.bobUrl });
+      BobLive.prewarm({
+        token: apiKey(),
+        url: config.bobUrl,
+        astra: config.astra === true,
+      });
     } catch {
       // No key to read: the session is asked for when he speaks.
     }
   }
   if (waylandOnly && previous?.error) problem(previous.error.message);
   tellAboutUpdates();
+  offerAstra();
 }
 // The bar stays above other windows, so it would cover GNOME's dialog.
 async function share() {
@@ -1569,7 +1666,7 @@ function connect() {
       settled = delay(55);
     }
   }
-  return (live = new Client(key, {
+  const callbacks = {
     prepare,
     tr: trace,
     provider: mode,
@@ -1651,7 +1748,18 @@ function connect() {
         : "";
     },
     arm,
-  }));
+  };
+  // Bob with Astra: one Astra per conversation, kept warm, doing the screen work he hands it.
+  if (mode === "bob" && config.astra === true) {
+    const hands = new Hands(callbacks);
+    callbacks.hands = hands;
+    callbacks.screenTask = (task, signal) =>
+      hands.run(task, signal).catch((error) => {
+        if (/Sign in with ChatGPT/.test(error.message)) astraSignIn = true;
+        throw error;
+      });
+  }
+  return (live = new Client(key, callbacks));
 }
 ipcMain.handle("settings", settings);
 const links = {
@@ -1921,6 +2029,8 @@ ipcMain.on("next", (event, act) => {
     return;
   }
   if (act.startsWith("setup:")) return setup.open(act.slice(6));
+  if (act === "astra:on") return void setupAstra();
+  if (act === "astra:off") return void change("astra", false);
   if (act === "listen") return ui("listen");
   if (act !== "retry" && act !== "carry") return;
   // A live conversation has no words to repeat.

@@ -28,6 +28,20 @@ phone, his agents, and Bob for Chrome for the web.
   ("scroll down", "next tab", "zoom in") runs on the Mac at once and the voice model isn't asked; anything else
   waits at most 0.4 s for that check, then goes to Bob. The same recognizer hears yes or no for approvals.
 
+## Astra works the screen
+
+With **Astra works the screen** on (Preferences → Voice, or the offer the bar shows once Bob is paired), Bob keeps
+talking and hands screen work to GPT-6.3 Astra through Opensky's ChatGPT connection (Jon's ChatGPT plan, through
+the Codex CLI). Bob's session gets a `screen` tool instead of `desktop`: he says the whole task in words, Astra does
+it with Opensky's own hands (the same guard and the same questions before anything that matters) and says what it
+did, then Bob looks at the screen and tells Jon.
+
+- Turning it on downloads ChatGPT's connector if it's missing and signs in with ChatGPT once, in the browser.
+- Each conversation picks the newest Astra the account offers and its fastest tier (Ultrafast, else Priority),
+  with low reasoning effort. One Astra starts alongside Bob's session, so the first task doesn't wait for it.
+- Talking (or typing) stops Bob and Astra together. If Astra fails, Bob hears why; a missing sign-in brings the
+  offer back next time the bar opens.
+
 ## Files
 
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
@@ -38,9 +52,12 @@ phone, his agents, and Bob for Chrome for the web.
 - `app/realtime.js`: three small hooks for that (`sessionConfig`, `handles`, `next`); Opensky's own behavior is
   unchanged.
 - `app/main.js`: the `bob` connection, first launch pairs with the dashboard, and the voice goes to the bar.
+- `app/astra.js`: Astra (the ChatGPT connection held to the newest Astra on its fastest tier), `Hands` (one warm
+  Astra per conversation, one task at a time) and the `screen` tool.
 - `app/bar.js`: plays Bob's voice (24 kHz pieces) and stops it when you talk.
 - `bob-builder.json` and `scripts/bob-app.sh`: Bob.app (`com.jvargas.bob`), built on the Mac and put in Applications.
-- `test/bob.test.js`: pairing, the link, and the session with fakes.
+- `test/bob.test.js`: pairing, the link, and the session with fakes; `test/astra.test.js`: Astra's pick and
+  hand-off.
 
 ## Setup on the Mac
 

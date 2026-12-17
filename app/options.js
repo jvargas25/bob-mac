@@ -13,6 +13,8 @@ const options = {
   automaticUpdates: flag,
   // Bob on the Mac: answer after a short pause instead of waiting for the end of a thought.
   quickTurns: flag,
+  // Bob on the Mac: GPT-6.3 Astra does the screen work (app/astra.js).
+  astra: flag,
   reviewMode: (value) => ["matters", "all", "never"].includes(value),
   speed: (value) => ["", "priority", "ultrafast"].includes(value),
   pointerMode: (value) => value === pointerMode(value),

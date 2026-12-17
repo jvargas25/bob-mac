@@ -164,7 +164,7 @@ class Socket extends EventEmitter {
   }
 }
 
-function setup(tools = {}) {
+function setup(tools = {}, extra = {}) {
   const out = {
     done: [],
     errors: [],
@@ -205,6 +205,7 @@ function setup(tools = {}) {
       speak: (pcm) => out.spoken.push(pcm),
       hush: () => out.hushed++,
       standBy: () => out.standBy++,
+      ...extra,
     },
     Socket,
   );
@@ -654,4 +655,134 @@ test("a target that changed gets a fresh look, twice at most, instead of stoppin
     3,
     "each try was a new decision on a new screenshot, never a repeat of the same click",
   );
+});
+
+// ---------- Astra on the screen ----------
+
+test("with Astra, Bob's session gets the screen tool in place of his own clicks", async () => {
+  const asked = [];
+  class WS extends EventEmitter {
+    send() {}
+    close() {}
+  }
+  const link = {
+    secret: async (tools, note) => {
+      asked.push([tools.map((t) => t.name), note]);
+      return { value: "ek_1", urls: { ws: "wss://realtime.example/v1" } };
+    },
+    events: () => () => {},
+    ack: async () => {},
+    log: () => {},
+  };
+  const base = {
+    link,
+    WebSocket: WS,
+    preferences: "",
+    status: () => {},
+    error: () => {},
+    cancel: () => {},
+    done: () => {},
+  };
+  new BobLive("tok-astra", { ...base, screenTask: async () => "" });
+  new BobLive("tok-astra", base);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(
+    asked.map(([names]) => names),
+    [["screen"], ["desktop"]],
+  );
+  assert.equal(asked[0][1], BobLive.SCREEN_NOTE);
+  assert.equal(asked[1][1], BobLive.DESKTOP_NOTE);
+  // A warm session made for the other set of tools isn't used.
+  const fetch = async () =>
+    json(200, { value: "ek_warm", urls: { ws: "wss://realtime.example/v1" } });
+  BobLive.prewarm({ token: "tok-astra", url: "https://d.example.com", fetch });
+  new BobLive("tok-astra", { ...base, screenTask: async () => "" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(asked.length, 3, "asked again, with the screen tool");
+});
+
+test("a screen task goes to Astra; its reply goes back to Bob, who looks again", async () => {
+  const tasks = [];
+  let warmed = 0;
+  const { client, ws, out } = setup(
+    {},
+    {
+      screenTask: async (task) => (tasks.push(task), "Opened Gmail."),
+      hands: { warm: () => warmed++, close: () => {} },
+    },
+  );
+  assert.equal(warmed, 1, "Astra starts with the session");
+  ws.open();
+  await client.ask("Open Gmail in my personal profile");
+  ws.sent.length = 0;
+  await turn(client, "r1", [
+    call(
+      "screen",
+      { task: "In Chrome, open the Personal profile and Gmail." },
+      "c1",
+    ),
+  ]);
+  assert.deepEqual(tasks, ["In Chrome, open the Personal profile and Gmail."]);
+  assert.deepEqual(out.acted, [], "Bob didn't click himself");
+  assert.deepEqual(out.toolCalls, [], "nothing went to the dashboard");
+  const output = ws.sent.find((m) => m.item?.type === "function_call_output");
+  assert.deepEqual(
+    [output.item.call_id, output.item.output],
+    ["c1", "Opened Gmail."],
+  );
+  assert.ok(
+    ws.sent.some((m) => m.item?.content?.some((c) => c.type === "input_image")),
+    "a fresh screenshot",
+  );
+  assert.equal(types(ws).at(-1), "response.create");
+});
+
+test("Astra's trouble becomes words for Bob, not a stop", async () => {
+  const { client, ws, out } = setup(
+    {},
+    {
+      screenTask: async () => {
+        throw Error("Sign in with ChatGPT so Astra can work your screen.");
+      },
+    },
+  );
+  ws.open();
+  await client.ask("Open Notes");
+  await turn(client, "r1", [call("screen", { task: "Open Notes." }, "c1")]);
+  const output = ws.sent.find((m) => m.item?.type === "function_call_output");
+  assert.equal(
+    output.item.output,
+    "That didn’t work: Sign in with ChatGPT so Astra can work your screen.",
+  );
+  assert.deepEqual(out.errors, []);
+});
+
+test("Jon talking stops Astra's task, and its late reply is dropped", async () => {
+  let signal;
+  const { client, ws } = setup(
+    {},
+    {
+      screenTask: (task, s) =>
+        new Promise((_, reject) => {
+          signal = s;
+          s.addEventListener("abort", () => reject(Error("Stopped.")));
+        }),
+    },
+  );
+  ws.open();
+  await client.ask("Open Notes");
+  ws.sent.length = 0;
+  const working = turn(client, "r1", [
+    call("screen", { task: "Open Notes." }, "c1"),
+  ]);
+  for (let i = 0; i < 5 && !signal; i++) await new Promise(setImmediate);
+  assert.equal(signal.aborted, false);
+  await client.receive({ type: "input_audio_buffer.speech_started" });
+  assert.equal(signal.aborted, true);
+  await working;
+  assert.ok(
+    !ws.sent.some((m) => m.item?.type === "function_call_output"),
+    "no answer for a turn that's over",
+  );
+  client.close();
 });

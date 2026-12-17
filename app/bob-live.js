@@ -8,6 +8,7 @@ const { setTimeout: wait } = require("node:timers/promises");
 const Live = require("./realtime");
 const { tool: desktop, validate } = require("./commands");
 const { Speech } = require("./speech");
+const { screenTool } = require("./astra");
 const { BobLink } = require("./bob");
 
 // How the screen tool works, for Bob's session (the dashboard adds it after Bob's own card).
@@ -26,6 +27,10 @@ const LOCAL_WAIT = 400;
 // not the conversation: he gets a fresh look and decides again, at most twice per request. Nothing is clicked twice.
 const RELOOK = /^Paused · (?:The target changed|Waiting for a new screen)/;
 const RELOOKS = 2;
+// With Astra set up, Bob gets screen (Astra does it) in place of desktop (his own clicks).
+const SCREEN_NOTE = `screen hands what's on his Mac to a fast computer-use model (GPT-6.3 Astra): say the whole task in words, it does it with the real pointer and keys and tells you what it did. Use it for anything on his screen or in his Mac apps. While it works, say a few words at most. Use browser instead for web work out of his way, in your own Chrome window.`;
+const clientTools = (astra) =>
+  astra ? [[screenTool], SCREEN_NOTE] : [[desktop], DESKTOP_NOTE];
 // Tools that end the turn without a word (noise, a sign-off).
 const QUIET = new Set(["wait_for_user", "stand_by"]);
 // What the bar says while a tool runs on the dashboard.
@@ -42,23 +47,34 @@ const DOING = {
 // when he speaks. A session may be opened for 10 minutes after it's made; a warm one is used within WARM_FOR.
 const WARM_FOR = 8 * 60_000;
 let warm = null;
-function prewarm({ token, url, fetch } = {}) {
+function prewarm({ token, url, fetch, astra = false } = {}) {
   if (!token) return;
-  if (warm && warm.token === token && Date.now() - warm.at < WARM_FOR) return;
+  if (
+    warm &&
+    warm.token === token &&
+    warm.astra === astra &&
+    Date.now() - warm.at < WARM_FOR
+  )
+    return;
   const link = new BobLink({ url, token, fetch });
+  const [tools, note] = clientTools(astra);
   warm = {
     token,
+    astra,
     at: Date.now(),
     session: link
-      .secret([desktop], DESKTOP_NOTE, AbortSignal.timeout(SESSION_WAIT))
+      .secret(tools, note, AbortSignal.timeout(SESSION_WAIT))
       .catch(() => null),
   };
 }
-// The warm session, once: a stale or failed one means asking again.
-function takeWarm(token) {
+// The warm session, once: a stale or failed one, or one with other tools, means asking again.
+function takeWarm(token, astra = false) {
   const w = warm;
   warm = null;
-  return w && w.token === token && Date.now() - w.at < WARM_FOR
+  return w &&
+    w.token === token &&
+    w.astra === astra &&
+    Date.now() - w.at < WARM_FOR
     ? w.session
     : null;
 }
@@ -69,13 +85,12 @@ function sessionSocket(link, box, Socket = WebSocket) {
     readyState = 0;
     constructor() {
       super();
-      Promise.resolve(takeWarm(box.token))
+      Promise.resolve(takeWarm(box.token, box.astra))
         .then(
           (ready) =>
             ready ||
             link.secret(
-              [desktop],
-              DESKTOP_NOTE,
+              ...clientTools(box.astra),
               AbortSignal.timeout(SESSION_WAIT),
             ),
         )
@@ -140,7 +155,8 @@ class BobLive extends Live {
     const link =
       callbacks.link ||
       new BobLink({ url: callbacks.bobUrl, token, fetch: callbacks.fetch });
-    const box = { token };
+    // With Astra set up (main.js passes screenTask), Bob hands screen work to it.
+    const box = { token, astra: typeof callbacks.screenTask === "function" };
     super(
       token,
       callbacks,
@@ -152,6 +168,12 @@ class BobLive extends Live {
     this.mine = new Set();
     this.waiting = [];
     this.stopEvents = link.events((answer) => this.answer(answer));
+    // Astra starts alongside Bob's session, so the first screen task doesn't wait for it.
+    try {
+      this.hands?.warm();
+    } catch {
+      // No ChatGPT connector yet: the first screen task says so.
+    }
     // The same microphone, heard here too: only short phrases are transcribed, while he pauses.
     if (callbacks.recognize && this.shortcuts?.match) {
       this.heard = new Speech(
@@ -251,7 +273,49 @@ class BobLive extends Live {
     this.relooks = 0;
     return super.ask(text);
   }
+  // Jon stopping Bob (by talking or typing) stops Astra too.
+  interrupt() {
+    this.handing?.abort();
+    this.handing = null;
+    super.interrupt();
+  }
+  // A screen task in words for Astra; what it says it did goes back to Bob, who then looks at the screen.
+  async handOff(call, g) {
+    if (
+      typeof call.call_id !== "string" ||
+      !call.call_id ||
+      this.seen.has(call.call_id)
+    )
+      throw Error("Paused · Duplicate or missing tool ID.");
+    this.seen.add(call.call_id);
+    let task = "";
+    try {
+      task = String(JSON.parse(call.arguments || "{}").task || "").trim();
+    } catch {
+      // Unreadable arguments: Bob is asked to say the task again.
+    }
+    let output = "No task given. Say the whole task in words.";
+    if (task) {
+      const hold = (this.handing = new AbortController());
+      try {
+        output = String((await this.screenTask(task, hold.signal)) || "Done");
+      } catch (error) {
+        output = "That didn’t work: " + error.message;
+      } finally {
+        if (this.handing === hold) this.handing = null;
+      }
+    }
+    if (this.closed || g !== this.generation) return;
+    this.send("conversation.item.create", {
+      item: {
+        type: "function_call_output",
+        call_id: call.call_id,
+        output: output.slice(0, 4000),
+      },
+    });
+  }
   async perform(call, g) {
+    if (call.name === "screen" && this.screenTask) return this.handOff(call, g);
     if (call.name === "desktop") {
       try {
         return await super.perform(call, g);
@@ -316,7 +380,8 @@ class BobLive extends Live {
       return;
     }
     // After acting on the screen, look again; after Bob's other tools, just go on.
-    if (calls.some((c) => c.name === "desktop")) return this.respond(g);
+    if (calls.some((c) => c.name === "desktop" || c.name === "screen"))
+      return this.respond(g);
     this.requestResponse(g);
   }
   async receive(e) {
@@ -380,6 +445,8 @@ class BobLive extends Live {
   }
   close() {
     this.stopEvents?.();
+    this.handing?.abort();
+    this.hands?.close();
     super.close();
   }
 }
@@ -387,3 +454,4 @@ class BobLive extends Live {
 module.exports = BobLive;
 module.exports.prewarm = prewarm;
 module.exports.DESKTOP_NOTE = DESKTOP_NOTE;
+module.exports.SCREEN_NOTE = SCREEN_NOTE;
