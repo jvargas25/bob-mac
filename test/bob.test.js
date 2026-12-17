@@ -1,0 +1,402 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
+const { pair, BobLink, dashboardUrl } = require("../app/bob");
+const BobLive = require("../app/bob-live");
+
+// ---------- the dashboard link ----------
+
+const json = (status, body) => ({
+  status,
+  ok: status >= 200 && status < 300,
+  json: async () => body,
+});
+
+test("only an https dashboard (http only on this computer)", () => {
+  assert.equal(
+    dashboardUrl("https://dash.example.com/x?y=1"),
+    "https://dash.example.com",
+  );
+  assert.equal(dashboardUrl("http://localhost:8787"), "http://localhost:8787");
+  assert.throws(
+    () => dashboardUrl("http://dash.example.com"),
+    /must start with https/,
+  );
+  assert.throws(() => dashboardUrl("not a url"), /isn’t a web address/);
+  assert.match(dashboardUrl(), /^https:\/\//);
+});
+
+test("pairing shows the code, opens the approval page, and returns this Mac's token", async () => {
+  const calls = [];
+  let polls = 0;
+  const fetch = async (url, init) => {
+    calls.push([url, JSON.parse(init.body)]);
+    if (url.endsWith("/face/pair/start"))
+      return json(200, {
+        code: "ABCD-EFGH",
+        poll: "p1",
+        approve_url: "https://dash.example.com/add-device?code=ABCD-EFGH",
+        expires_at: Date.now() + 60_000,
+      });
+    return ++polls < 3
+      ? json(200, { pending: true })
+      : json(200, { token: "tok-mac", user: "Jon" });
+  };
+  const shown = [],
+    opened = [];
+  const r = await pair({
+    url: "https://dash.example.com",
+    fetch,
+    show: (c) => shown.push(c),
+    open: (u) => opened.push(u),
+    wait: 1,
+  });
+  assert.deepEqual(r, { token: "tok-mac", user: "Jon" });
+  assert.deepEqual(shown, ["ABCD-EFGH"]);
+  assert.deepEqual(opened, [
+    "https://dash.example.com/add-device?code=ABCD-EFGH",
+  ]);
+  assert.deepEqual(calls[0], [
+    "https://dash.example.com/face/pair/start",
+    { surface: "mac" },
+  ]);
+  assert.deepEqual(calls[1], [
+    "https://dash.example.com/face/pair/poll",
+    { poll: "p1" },
+  ]);
+});
+
+test("pairing stops on a denial or an expired code, in the dashboard's words", async () => {
+  const fetch = async (url) =>
+    url.endsWith("/start")
+      ? json(200, { code: "C", poll: "p", expires_at: Date.now() + 60_000 })
+      : json(410, { error: "That pairing was denied." });
+  await assert.rejects(
+    pair({ url: "https://d.example.com", fetch, wait: 1 }),
+    /That pairing was denied/,
+  );
+  const slow = async (url) =>
+    url.endsWith("/start")
+      ? json(200, { code: "C", poll: "p", expires_at: Date.now() + 5 })
+      : json(200, { pending: true });
+  await assert.rejects(
+    pair({ url: "https://d.example.com", fetch: slow, wait: 10 }),
+    /expired/,
+  );
+});
+
+test("the link asks for a Mac session with this app's tools, and says when it's no longer paired", async () => {
+  const sent = [];
+  const fetch = async (url, init) => {
+    sent.push([url, init.headers.authorization, JSON.parse(init.body)]);
+    return url.endsWith("/secret")
+      ? json(200, { value: "ek_1" })
+      : json(401, { error: "x" });
+  };
+  const link = new BobLink({
+    url: "https://d.example.com",
+    token: "tok",
+    fetch,
+  });
+  await link.secret([{ name: "desktop" }], "note");
+  assert.deepEqual(sent[0], [
+    "https://d.example.com/api/face/secret",
+    "Bearer tok",
+    {
+      surface: "mac",
+      client_tools: [{ name: "desktop" }],
+      client_instructions: "note",
+    },
+  ]);
+  await assert.rejects(
+    link.tool("search_notes", "{}", "c1"),
+    /isn’t paired any more/,
+  );
+});
+
+test("the answer stream hands each face.answer over and skips the rest", async () => {
+  const stream = new ReadableStream({
+    start(c) {
+      const enc = new TextEncoder();
+      c.enqueue(
+        enc.encode(
+          'event: hello\ndata: {"user":"Jon"}\n\nevent: face.answer\ndata: {"id":"a1","call_id":"c1","te',
+        ),
+      );
+      c.enqueue(
+        enc.encode(
+          'xt":"Done"}\n\n: ping\n\nevent: face.answer\ndata: not json\n\n',
+        ),
+      );
+      c.close();
+    },
+  });
+  let served = false;
+  const fetch = async () =>
+    served
+      ? new Promise(() => {})
+      : ((served = true), { ok: true, status: 200, body: stream });
+  const got = [];
+  const stop = new BobLink({
+    url: "https://d.example.com",
+    token: "t",
+    fetch,
+  }).events((a) => got.push(a), { wait: 1 });
+  await new Promise((r) => setTimeout(r, 30));
+  stop();
+  assert.deepEqual(got, [{ id: "a1", call_id: "c1", text: "Done" }]);
+});
+
+// ---------- Bob's session ----------
+
+class Socket extends EventEmitter {
+  readyState = 0;
+  sent = [];
+  open() {
+    this.readyState = 1;
+    this.emit("open");
+  }
+  close() {
+    this.readyState = 3;
+  }
+  send(str) {
+    this.sent.push(JSON.parse(str));
+  }
+}
+
+function setup(tools = {}) {
+  const out = {
+    done: [],
+    errors: [],
+    acted: [],
+    spoken: [],
+    hushed: 0,
+    standBy: 0,
+    statuses: [],
+    toolCalls: [],
+    acks: [],
+  };
+  let answer;
+  const link = {
+    secret: async () => ({}),
+    tool: async (name, args, id) => {
+      out.toolCalls.push([name, JSON.parse(args), id]);
+      return tools[name] ? tools[name](JSON.parse(args)) : { output: "ok" };
+    },
+    events: (fn) => {
+      answer = fn;
+      return () => {};
+    },
+    ack: async (id) => out.acks.push(id),
+  };
+  const client = new BobLive(
+    "tok",
+    {
+      link,
+      preferences: "",
+      status: (s) => out.statuses.push(s),
+      done: (s) => out.done.push(s),
+      error: (s) => out.errors.push(s),
+      cancel: () => {},
+      frame: async () => "data:image/jpeg;base64,AA==",
+      act: async (steps) => out.acted.push(steps),
+      speak: (pcm) => out.spoken.push(pcm),
+      hush: () => out.hushed++,
+      standBy: () => out.standBy++,
+    },
+    Socket,
+  );
+  return { client, ws: client.ws, out, answer: (a) => answer(a) };
+}
+const turn = async (client, id, output, extra = []) => {
+  await client.receive({
+    type: "response.created",
+    response: { id, metadata: { turn: String(client.generation) } },
+  });
+  for (const e of extra) await client.receive({ ...e, response_id: id });
+  await client.receive({
+    type: "response.done",
+    response: {
+      id,
+      metadata: { turn: String(client.generation) },
+      status: "completed",
+      output,
+    },
+  });
+};
+const call = (name, args, id) => ({
+  type: "function_call",
+  name,
+  arguments: JSON.stringify(args),
+  call_id: id,
+  status: "completed",
+});
+const types = (ws) => ws.sent.map((m) => m.type);
+
+test("Bob keeps the dashboard's session and only sets how turns work: out loud, Opensky starting each answer", () => {
+  const { ws } = setup();
+  ws.open();
+  const update = ws.sent.find((m) => m.type === "session.update");
+  assert.deepEqual(update.session.output_modalities, ["audio"]);
+  assert.equal(update.session.instructions, undefined, "Bob's own card stays");
+  assert.equal(update.session.tools, undefined, "Bob's own tools stay");
+  assert.equal(
+    update.session.audio.input.turn_detection.create_response,
+    false,
+  );
+});
+
+test("Bob's notes come from the dashboard, then he answers without a new screenshot", async () => {
+  const { client, ws, out } = setup({
+    search_notes: () => ({ output: '[{"path":"People/Megan.md"}]' }),
+  });
+  ws.open();
+  await client.ask("What's Megan's birthday?");
+  ws.sent.length = 0;
+  await turn(client, "r1", [
+    call("search_notes", { query: "Megan birthday" }, "c1"),
+  ]);
+  assert.deepEqual(out.toolCalls, [
+    ["search_notes", { query: "Megan birthday" }, "c1"],
+  ]);
+  const output = ws.sent.find((m) => m.item?.type === "function_call_output");
+  assert.deepEqual(
+    [output.item.call_id, output.item.output],
+    ["c1", '[{"path":"People/Megan.md"}]'],
+  );
+  assert.deepEqual(
+    types(ws),
+    ["conversation.item.create", "response.create"],
+    "no screenshot for a notes lookup",
+  );
+  assert.ok(out.statuses.includes("Looking in your notes…"));
+  assert.deepEqual(out.acted, []);
+});
+
+test("the screen tool runs here, then Bob looks again", async () => {
+  const { client, ws, out } = setup();
+  ws.open();
+  await client.ask("Open Notes");
+  ws.sent.length = 0;
+  await turn(client, "r1", [
+    call(
+      "desktop",
+      { steps: [{ action: "open", text: "Notes", effect: "none" }] },
+      "c1",
+    ),
+  ]);
+  assert.equal(out.acted.length, 1, "run here");
+  assert.deepEqual(out.toolCalls, [], "never sent to the dashboard");
+  assert.ok(
+    ws.sent.some((m) => m.item?.content?.some((c) => c.type === "input_image")),
+    "a fresh screenshot",
+  );
+});
+
+test("Bob's voice plays, his words show, and he stops the moment Jon talks", async () => {
+  const { client, ws, out } = setup();
+  ws.open();
+  await client.ask("Hi");
+  await turn(
+    client,
+    "r1",
+    [{ type: "message", role: "assistant" }],
+    [
+      { type: "response.output_audio.delta", delta: "AAAA" },
+      { type: "response.output_audio_transcript.delta", delta: "Hey Jon." },
+    ],
+  );
+  assert.deepEqual(out.spoken, ["AAAA"]);
+  assert.deepEqual(out.done, ["Hey Jon."]);
+  await client.receive({ type: "input_audio_buffer.speech_started" });
+  assert.equal(out.hushed, 1);
+});
+
+test("noise ends the turn quietly; a sign-off stops listening", async () => {
+  const { client, ws, out } = setup();
+  ws.open();
+  await client.ask("(tv noise)");
+  ws.sent.length = 0;
+  await turn(client, "r1", [call("wait_for_user", {}, "c1")]);
+  assert.deepEqual(
+    types(ws),
+    ["conversation.item.create"],
+    "no new answer asked for",
+  );
+  assert.equal(out.toolCalls.length, 0, "answered here");
+  await client.ask("Thanks, that's all");
+  await turn(client, "r2", [call("stand_by", {}, "c2")]);
+  assert.equal(out.standBy, 1);
+});
+
+test("an answer to work this Mac handed off is spoken once the turn is over; others are left to the glasses", async () => {
+  const { client, ws, out, answer } = setup({
+    work_on: () => ({ output: "Started." }),
+  });
+  ws.open();
+  await client.ask("Ask the Health admin what's left on the claim");
+  await turn(client, "r1", [
+    call("work_on", { request: "What's left on the claim?" }, "w1"),
+  ]);
+  // Bob is answering ("I'm on it") when the answer lands: it waits.
+  answer({ id: "a1", call_id: "w1", text: "Two forms left." });
+  answer({ id: "a2", call_id: "glasses-call", text: "Not ours." });
+  assert.ok(
+    !ws.sent.some((m) => m.item?.content?.[0]?.text?.includes("Two forms")),
+    "not while Bob is mid-answer",
+  );
+  ws.sent.length = 0;
+  await turn(client, "r2", [{ type: "message", role: "assistant" }]);
+  const said = ws.sent.find((m) =>
+    m.item?.content?.[0]?.text?.startsWith("[Background result]"),
+  );
+  assert.equal(
+    said.item.content[0].text,
+    "[Background result] Two forms left.",
+  );
+  assert.equal(ws.sent.at(-1).type, "response.create");
+  assert.deepEqual(out.acks, ["a1"]);
+  assert.ok(!JSON.stringify(ws.sent).includes("Not ours"));
+});
+
+test("a refusal from the dashboard becomes words for Bob, not a stop", async () => {
+  const { client, ws, out } = setup({
+    browser: () => {
+      throw Error("click needs a ref (from read) or x and y.");
+    },
+  });
+  ws.open();
+  await client.ask("Click it");
+  await turn(client, "r1", [
+    call("browser", { action: "click", tab: 1 }, "b1"),
+  ]);
+  const output = ws.sent.find((m) => m.item?.type === "function_call_output");
+  assert.equal(
+    output.item.output,
+    "That didn’t work: click needs a ref (from read) or x and y.",
+  );
+  assert.deepEqual(out.errors, []);
+});
+
+test("a session the dashboard won't start says why", async () => {
+  const errors = [];
+  const link = {
+    secret: async () => {
+      throw Error("Add an OpenAI API key in Settings → Bob Face first.");
+    },
+    events: () => () => {},
+    ack: async () => {},
+  };
+  new BobLive("tok", {
+    link,
+    preferences: "",
+    status: () => {},
+    error: (s) => errors.push(s),
+    cancel: () => {},
+    done: () => {},
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(errors, [
+    "Add an OpenAI API key in Settings → Bob Face first.",
+  ]);
+});

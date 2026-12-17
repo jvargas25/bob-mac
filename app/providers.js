@@ -14,6 +14,8 @@ const names = {
   trustedrouter: "TrustedRouter",
   routerlive: "OpenRouter",
   gemini: "Google",
+  // Bob on the Mac: Jon's dashboard makes the session (app/bob.js).
+  bob: "Bob",
 };
 // Two ways to use one service share its key.
 const slots = {
@@ -27,6 +29,8 @@ const slots = {
   trustedrouter: "trustedRouterSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
+  // The token the dashboard gave when Jon approved this Mac, not an API key.
+  bob: "bobSecret",
 };
 const variables = {
   openai: "OPENAI_API_KEY",
@@ -39,6 +43,7 @@ const variables = {
   trustedrouter: "TRUSTEDROUTER_API_KEY",
   routerlive: "OPENROUTER_API_KEY",
   gemini: "GEMINI_API_KEY",
+  bob: "BOB_DASHBOARD_TOKEN",
 };
 // Read only the provider settings we use. Keep credentials out of the
 // environment inherited by helpers, browsers and other apps we start.
@@ -75,6 +80,8 @@ const defaults = {
   studio: "",
   minicpm: "MiniCPM-o 4.5",
   chatgpt: "",
+  // The dashboard picks Bob's voice model.
+  bob: "bob",
 };
 
 // Keep existing fallback priority so adding another key does not reroute requests.

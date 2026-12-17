@@ -177,6 +177,7 @@ const own = {
   studio: "MonstarX Studio",
   minicpm: "MiniCPM",
   here: "On-device AI",
+  bob: "Bob",
 };
 const serviceName = (connection) =>
   own[connection] || serviceFor(connection)?.name || "ChatGPT";
@@ -187,7 +188,7 @@ const known = [
 ];
 const modelName = (id) => known.find((m) => m.id === id)?.name || id || "";
 const isLive = (connection) =>
-  ["api", "gemini", "routerlive", "minicpm"].includes(connection);
+  ["api", "gemini", "routerlive", "minicpm", "bob"].includes(connection);
 // A live model next to one that keeps speech here, for the same key.
 function livePair(connection) {
   const models = serviceFor(connection)?.models || [];

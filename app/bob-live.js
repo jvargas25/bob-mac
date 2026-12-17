@@ -1,0 +1,211 @@
+// Bob on the Mac: Opensky's live loop (app/realtime.js), with Bob in it. The session comes from Jon's dashboard
+// (Bob's persona, voice, notes and tools); Bob talks back out loud; the screen tool (desktop) runs here as in
+// Opensky, and Bob's other tools (his notes, the browser, the phone, handing work to the agents) run on the
+// dashboard. Work handed to the agents comes back later and Bob says it, between turns.
+const { EventEmitter } = require("node:events");
+const WebSocket = require("ws");
+const Live = require("./realtime");
+const { tool: desktop } = require("./commands");
+const { BobLink } = require("./bob");
+
+// How the screen tool works, for Bob's session (the dashboard adds it after Bob's own card).
+const DESKTOP_NOTE = `desktop runs here, on ${process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : "Windows"}, with the real pointer and keys. Use the latest screenshot, and ignore the app's own floating bar. Positions are 0 to 1000 on each axis, origin top left. Batch the steps you can predict, then look at the result. Shortcuts: primary+l, primary+c and so on (primary is Cmd or Ctrl), enter, tab, escape, arrows. open takes a listed app name; otherwise use the system search. Never enter passwords, run terminal commands, or change security settings. On a step that sends, buys, deletes, publishes, moves or agrees to something, set its effect: the app shows him and waits for his answer. Never say it's done without seeing it done.`;
+
+// Tools that end the turn without a word (noise, a sign-off).
+const QUIET = new Set(["wait_for_user", "stand_by"]);
+// What the bar says while a tool runs on the dashboard.
+const DOING = {
+  search_notes: "Looking in your notes…",
+  read_note: "Reading…",
+  browser: "In Chrome…",
+  work_on: "Handing it off…",
+  phone: "On your phone…",
+  look: "Looking…",
+};
+
+// A socket Live can use at once: it opens when the dashboard has made the session (Live queues until then).
+function sessionSocket(link, box) {
+  return class DashboardSession extends EventEmitter {
+    readyState = 0;
+    constructor() {
+      super();
+      link.secret([desktop], DESKTOP_NOTE).then(
+        (session) => {
+          if (this.closed) return;
+          const url = String(session?.urls?.ws || "");
+          if (!session?.value || !url.startsWith("wss://"))
+            return box.live?.fail(
+              "Bob’s dashboard didn’t start a voice session.",
+            );
+          const ws = (this.ws = new WebSocket(url, {
+            headers: { Authorization: "Bearer " + session.value },
+            perMessageDeflate: false,
+            handshakeTimeout: 10000,
+          }));
+          for (const name of [
+            "message",
+            "error",
+            "close",
+            "unexpected-response",
+          ])
+            ws.on(name, (...args) => this.emit(name, ...args));
+          ws.on("open", () => {
+            this.readyState = 1;
+            this.emit("open");
+          });
+        },
+        (error) => box.live?.fail(error.message),
+      );
+    }
+    send(json) {
+      this.ws?.send(json);
+    }
+    close() {
+      this.closed = true;
+      this.readyState = 3;
+      this.ws?.close();
+    }
+  };
+}
+
+class BobLive extends Live {
+  constructor(token, callbacks, Socket) {
+    const link =
+      callbacks.link ||
+      new BobLink({ url: callbacks.bobUrl, token, fetch: callbacks.fetch });
+    const box = {};
+    super(token, callbacks, Socket || sessionSocket(link, box));
+    box.live = this;
+    this.link = link;
+    // The work this session handed off, so only its own answers are spoken here (the glasses hear theirs).
+    this.mine = new Set();
+    this.waiting = [];
+    this.stopEvents = link.events((answer) => this.answer(answer));
+  }
+  // The dashboard made the session (Bob's instructions, tools and voice). Only how turns work changes here:
+  // Opensky starts each answer itself, with the screen attached, and Bob answers out loud.
+  sessionConfig() {
+    return {
+      type: "realtime",
+      output_modalities: ["audio"],
+      audio: {
+        input: {
+          format: { type: "audio/pcm", rate: 24000 },
+          turn_detection: {
+            type: "semantic_vad",
+            eagerness: "medium",
+            create_response: false,
+            interrupt_response: false,
+          },
+        },
+      },
+    };
+  }
+  handles(name) {
+    return typeof name === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(name);
+  }
+  async perform(call, g) {
+    if (call.name === "desktop") return super.perform(call, g);
+    if (
+      typeof call.call_id !== "string" ||
+      !call.call_id ||
+      this.seen.has(call.call_id)
+    )
+      throw Error("Paused · Duplicate or missing tool ID.");
+    this.seen.add(call.call_id);
+    let output = '{"ok":true}';
+    let image = null;
+    if (QUIET.has(call.name)) {
+      if (call.name === "stand_by") this.standing = true;
+    } else {
+      if (call.name === "work_on") this.mine.add(call.call_id);
+      this.status(this.say(DOING[call.name] || "Working…"));
+      try {
+        const r = await this.link.tool(call.name, call.arguments, call.call_id);
+        output =
+          typeof r?.output === "string" ? r.output : JSON.stringify(r ?? {});
+        image = r?.image?.b64 ? r.image : null;
+      } catch (error) {
+        output = "That didn’t work: " + error.message;
+      }
+    }
+    if (this.closed || g !== this.generation) return;
+    this.send("conversation.item.create", {
+      item: { type: "function_call_output", call_id: call.call_id, output },
+    });
+    if (image)
+      this.sendImage(`data:${image.mime || "image/jpeg"};base64,${image.b64}`);
+  }
+  async next(calls, g) {
+    // Noise or a sign-off: the turn ends quietly.
+    if (calls.every((c) => QUIET.has(c.name))) {
+      this.done(this.reply || "");
+      if (this.standing) {
+        this.standing = false;
+        this.standBy?.();
+      }
+      return;
+    }
+    // After acting on the screen, look again; after Bob's other tools, just go on.
+    if (calls.some((c) => c.name === "desktop")) return this.respond(g);
+    this.requestResponse(g);
+  }
+  async receive(e) {
+    switch (e.type) {
+      case "response.output_audio.delta":
+        if (this.pending && this.id === e.response_id) this.speak?.(e.delta);
+        return;
+      case "response.output_audio_transcript.delta":
+        if (this.pending && this.id === e.response_id)
+          this.status((this.reply += e.delta));
+        return;
+      case "input_audio_buffer.speech_started":
+        // He's talking: Bob stops at once.
+        this.hush?.();
+        break;
+      case "response.done":
+        // Live runs the turn's tools inside its response.done; an answer waits until they're done.
+        this.finishing = true;
+        try {
+          await super.receive(e);
+        } finally {
+          this.finishing = false;
+        }
+        this.flush();
+        return;
+    }
+    return super.receive(e);
+  }
+  // An answer from the dashboard: spoken when this session asked for it, once nothing else is being said.
+  answer(a) {
+    if (!a?.id || !a.call_id || !this.mine.has(a.call_id)) return;
+    this.mine.delete(a.call_id);
+    this.waiting.push(a);
+    this.flush();
+  }
+  flush() {
+    if (this.closed || this.pending || this.finishing || !this.waiting.length)
+      return;
+    const a = this.waiting.shift();
+    const text = a.error
+      ? `[Background result: it didn’t work] ${a.error}`
+      : `[Background result] ${a.text}`;
+    this.send("conversation.item.create", {
+      item: {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: String(text).slice(0, 8000) }],
+      },
+    });
+    this.rounds = 0;
+    this.requestResponse(this.generation);
+    this.link.ack(a.id);
+  }
+  close() {
+    this.stopEvents?.();
+    super.close();
+  }
+}
+
+module.exports = BobLive;
+module.exports.DESKTOP_NOTE = DESKTOP_NOTE;

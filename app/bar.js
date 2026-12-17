@@ -503,8 +503,49 @@ function record(seconds) {
   announce(said);
   recordTimer = setInterval(tick, 500);
 }
+// Bob on the Mac: Bob's voice, 24 kHz 16-bit pieces from the session, played in order; hush stops it at once.
+let voiceOut = null;
+let voiceAt = 0;
+const playing = new Set();
+function speakPiece(b64) {
+  voiceOut ||= new AudioContext({ sampleRate: 24000 });
+  const bin = atob(b64);
+  const n = bin.length >> 1;
+  if (!n) return;
+  const buffer = voiceOut.createBuffer(1, n, 24000);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < n; i++) {
+    const v = bin.charCodeAt(2 * i) | (bin.charCodeAt(2 * i + 1) << 8);
+    samples[i] = (v > 32767 ? v - 65536 : v) / 32768;
+  }
+  const source = voiceOut.createBufferSource();
+  source.buffer = buffer;
+  source.connect(voiceOut.destination);
+  const at = Math.max(voiceOut.currentTime + 0.02, voiceAt);
+  source.start(at);
+  voiceAt = at + buffer.duration;
+  playing.add(source);
+  source.onended = () => playing.delete(source);
+}
+function hush() {
+  for (const source of playing) {
+    try {
+      source.stop();
+    } catch {
+      // Already finished.
+    }
+  }
+  playing.clear();
+  voiceAt = 0;
+}
 sky.on("ui", async (name, data) => {
   switch (name) {
+    case "speak":
+      if (typeof data === "string") speakPiece(data);
+      break;
+    case "hush":
+      hush();
+      break;
     case "prefs":
       applyPrefs(data);
       break;

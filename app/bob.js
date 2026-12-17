@@ -1,0 +1,167 @@
+// Bob on the Mac: the link to Jon's Hermes Dashboard (its K86). The dashboard holds the keys, Bob's persona and
+// memory, and his notes; this app is Bob's body at the desk. It pairs once (Jon approves it on the dashboard),
+// then asks the dashboard for each voice session, hands it Bob's own tool calls, and hears back when work it
+// handed to the agents is done.
+const DEFAULT_URL = "https://hermes-dash-production.up.railway.app";
+
+// Only an https dashboard (http on this computer, for development).
+function dashboardUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw || DEFAULT_URL);
+  } catch {
+    throw Error("Bob’s dashboard address isn’t a web address.");
+  }
+  const local = ["localhost", "127.0.0.1"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(local && url.protocol === "http:"))
+    throw Error("Bob’s dashboard address must start with https://.");
+  return url.origin;
+}
+
+const delay = (ms, signal) =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+// The dashboard's own words when it refuses, never a raw response.
+async function reply(res) {
+  const data = await res.json().catch(() => ({}));
+  if (res.ok) return data;
+  if (res.status === 401)
+    throw Error("Bob on the Mac isn’t paired any more. Pair it again.");
+  throw Error(
+    typeof data?.error === "string" && data.error
+      ? data.error.slice(0, 300)
+      : `Bob’s dashboard answered ${res.status}.`,
+  );
+}
+
+class BobLink {
+  constructor({ url, token, fetch = globalThis.fetch }) {
+    this.base = dashboardUrl(url);
+    this.token = token;
+    this.fetch = fetch;
+  }
+  async call(method, path, body, signal) {
+    const res = await this.fetch(this.base + path, {
+      method,
+      headers: {
+        authorization: "Bearer " + this.token,
+        "content-type": "application/json",
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
+    });
+    return reply(res);
+  }
+  // A voice session the dashboard makes: Bob's card, voice and tools, plus this app's own (run here).
+  secret(tools, instructions) {
+    return this.call("POST", "/api/face/secret", {
+      surface: "mac",
+      client_tools: tools,
+      client_instructions: instructions,
+    });
+  }
+  tool(name, args, callId) {
+    return this.call("POST", "/api/face/tool", {
+      name,
+      arguments: args,
+      call_id: callId,
+    });
+  }
+  ack(id) {
+    return this.call(
+      "POST",
+      `/api/face/answers/${encodeURIComponent(id)}/ack`,
+    ).catch(() => {});
+  }
+  // The dashboard's event stream: each "face.answer" (work handed to the agents, finished) goes to onAnswer.
+  // Reconnects until closed.
+  events(onAnswer, { wait = 2000 } = {}) {
+    const stop = new AbortController();
+    (async () => {
+      let pause = wait;
+      while (!stop.signal.aborted) {
+        try {
+          const res = await this.fetch(this.base + "/api/face/events", {
+            headers: {
+              authorization: "Bearer " + this.token,
+              accept: "text/event-stream",
+            },
+            signal: stop.signal,
+          });
+          if (!res.ok || !res.body) throw Error(String(res.status));
+          pause = wait;
+          let buffer = "";
+          const decoder = new TextDecoder();
+          for await (const chunk of res.body) {
+            buffer += decoder.decode(chunk, { stream: true });
+            let end;
+            while ((end = buffer.indexOf("\n\n")) >= 0) {
+              const block = buffer.slice(0, end);
+              buffer = buffer.slice(end + 2);
+              const event = /^event: (.*)$/m.exec(block)?.[1];
+              const data = /^data: (.*)$/m.exec(block)?.[1];
+              if (event !== "face.answer" || !data) continue;
+              try {
+                onAnswer(JSON.parse(data));
+              } catch {
+                // A broken event is skipped, not fatal.
+              }
+            }
+          }
+        } catch {
+          // Offline, asleep or the dashboard restarting: try again, slower each time.
+        }
+        if (stop.signal.aborted) break;
+        await delay(pause, stop.signal);
+        pause = Math.min(pause * 2, 30_000);
+      }
+    })();
+    return () => stop.abort();
+  }
+}
+
+// Pairing: a code shown here, typed by Jon on the dashboard's approval page, then this app's own token.
+async function pair({
+  url,
+  fetch = globalThis.fetch,
+  open,
+  show,
+  signal,
+  wait = 2000,
+}) {
+  const base = dashboardUrl(url);
+  const post = async (path, body) =>
+    fetch(base + path, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+  const start = await reply(await post("/face/pair/start", { surface: "mac" }));
+  if (!start?.code || !start?.poll)
+    throw Error("Bob’s dashboard didn’t give a pairing code.");
+  show?.(start.code);
+  await open?.(start.approve_url || base + "/add-device");
+  const until = Number(start.expires_at) || Date.now() + 10 * 60_000;
+  while (!signal?.aborted && Date.now() < until) {
+    await delay(wait, signal);
+    if (signal?.aborted) break;
+    const res = await post("/face/pair/poll", { poll: start.poll });
+    if (res.status === 410) await reply(res);
+    const data = await reply(res);
+    if (data?.token) return { token: data.token, user: data.user };
+  }
+  throw Error(
+    signal?.aborted
+      ? "Pairing stopped."
+      : "The pairing code expired. Start again.",
+  );
+}
+
+module.exports = { BobLink, pair, dashboardUrl, DEFAULT_URL };

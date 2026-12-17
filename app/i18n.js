@@ -1,4 +1,15 @@
 const korean = {
+  // Bob on the Mac (this fork).
+  "Pair Bob on the Mac": "Mac에서 Bob 연결하기",
+  "Your dashboard is opening in the browser. Approve “Bob on the Mac” there with the code {code}.":
+    "브라우저에서 대시보드가 열립니다. 그곳에서 코드 {code}(으)로 “Bob on the Mac”을 승인하세요.",
+  "This Mac can’t keep Bob’s key safely.":
+    "이 Mac은 Bob의 키를 안전하게 보관할 수 없습니다.",
+  "Bob is here": "Bob이 준비됐어요",
+  "Press your shortcut and talk to Bob.": "단축키를 누르고 Bob에게 말하세요.",
+  "Pairing didn’t finish": "연결을 완료하지 못했습니다",
+  "Approve Bob on the Mac on your dashboard first.":
+    "먼저 대시보드에서 Bob on the Mac을 승인하세요.",
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Opensky가 첫 부분을 했지만 끝났는지 알 수 없습니다. 화면을 확인한 뒤 다음 단계를 요청하세요.",
   "Your voice and screen go to {service} until you stop. This can cost money.":
@@ -753,6 +764,17 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  // Bob on the Mac (this fork).
+  "Pair Bob on the Mac": "在 Mac 上配对 Bob",
+  "Your dashboard is opening in the browser. Approve “Bob on the Mac” there with the code {code}.":
+    "浏览器正在打开你的仪表板。请在那里用代码 {code} 批准“Bob on the Mac”。",
+  "This Mac can’t keep Bob’s key safely.":
+    "这台 Mac 无法安全地保存 Bob 的密钥。",
+  "Bob is here": "Bob 已就绪",
+  "Press your shortcut and talk to Bob.": "按下快捷键，和 Bob 说话。",
+  "Pairing didn’t finish": "配对未完成",
+  "Approve Bob on the Mac on your dashboard first.":
+    "请先在仪表板上批准 Bob on the Mac。",
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Opensky 已完成第一部分，但无法确定是否已全部完成。请查看屏幕，然后提出下一步。",
   "Your voice and screen go to {service} until you stop. This can cost money.":
@@ -1513,6 +1535,17 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  // Bob on the Mac (this fork).
+  "Pair Bob on the Mac": "在 Mac 上配對 Bob",
+  "Your dashboard is opening in the browser. Approve “Bob on the Mac” there with the code {code}.":
+    "瀏覽器正在開啟你的儀表板。請在那裡用代碼 {code} 核准「Bob on the Mac」。",
+  "This Mac can’t keep Bob’s key safely.":
+    "這台 Mac 無法安全地保存 Bob 的金鑰。",
+  "Bob is here": "Bob 已就緒",
+  "Press your shortcut and talk to Bob.": "按下快速鍵，和 Bob 說話。",
+  "Pairing didn’t finish": "配對未完成",
+  "Approve Bob on the Mac on your dashboard first.":
+    "請先在儀表板上核准 Bob on the Mac。",
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.":
     "Opensky 已完成第一部分，但無法確定是否已全部完成。請查看螢幕，然後提出下一步。",
   "Your voice and screen go to {service} until you stop. This can cost money.":

@@ -63,6 +63,7 @@ class Live {
     this.generation = 0;
     this.queue = [];
     const model = this.model || process.env.OPENSKY_MODEL || "gpt-realtime-2.1";
+    this.modelName = model;
     this.ws = new Socket(
       "wss://api.openai.com/v1/realtime?model=" + encodeURIComponent(model),
       {
@@ -73,30 +74,7 @@ class Live {
     );
     this.ws.on("open", () => {
       if (this.closed) return;
-      this.send("session.update", {
-        session: {
-          type: "realtime",
-          output_modalities: ["text"],
-          ...(["gpt-realtime-2.1", "gpt-realtime-2.1-mini"].includes(model)
-            ? { reasoning: { effort: "low" } }
-            : {}),
-          instructions:
-            instructions + "\nUser preferences: " + this.preferences,
-          tools: [tool],
-          audio: {
-            input: {
-              format: { type: "audio/pcm", rate: 24000 },
-              turn_detection: {
-                type: "server_vad",
-                silence_duration_ms: 270,
-                prefix_padding_ms: 300,
-                create_response: false,
-                interrupt_response: false,
-              },
-            },
-          },
-        },
-      });
+      this.send("session.update", { session: this.sessionConfig(model) });
       for (const { json } of this.queue) this.ws.send(json);
       this.queue = [];
     });
@@ -123,6 +101,38 @@ class Live {
     });
     this.ws.on("error", (e) => this.fail(this.say(connectionFailure(e))));
     this.ws.on("close", () => this.fail("Disconnected. Try again."));
+  }
+  // Bob (app/bob-live.js) keeps the session his dashboard made and adds his
+  // own tools, so these are the points a subclass changes.
+  sessionConfig(model) {
+    return {
+      type: "realtime",
+      output_modalities: ["text"],
+      ...(["gpt-realtime-2.1", "gpt-realtime-2.1-mini"].includes(model)
+        ? { reasoning: { effort: "low" } }
+        : {}),
+      instructions: instructions + "\nUser preferences: " + this.preferences,
+      tools: [tool],
+      audio: {
+        input: {
+          format: { type: "audio/pcm", rate: 24000 },
+          turn_detection: {
+            type: "server_vad",
+            silence_duration_ms: 270,
+            prefix_padding_ms: 300,
+            create_response: false,
+            interrupt_response: false,
+          },
+        },
+      },
+    };
+  }
+  handles(name) {
+    return name === "desktop";
+  }
+  // After a round of tool calls: look again and continue.
+  async next(calls, g) {
+    await this.respond(g);
   }
   say(message) {
     return this.tr?.(message) ?? message;
@@ -315,7 +325,11 @@ class Live {
         )
           return;
         const g = this.generation;
-        const started = { id: call.call_id, args: call.arguments };
+        const started = {
+          id: call.call_id,
+          args: call.arguments,
+          name: call.name,
+        };
         this.started = started;
         started.work = this.perform(call, g).catch((error) => {
           if (!this.closed && g === this.generation) this.fail(error.message);
@@ -358,13 +372,13 @@ class Live {
           this.started &&
           (calls[0]?.call_id !== this.started.id ||
             calls[0]?.arguments !== this.started.args ||
-            calls[0]?.name !== "desktop")
+            calls[0]?.name !== this.started.name)
         )
           throw Error("Paused · The completed call changed.");
         const ids = new Set();
         for (const call of calls) {
           if (
-            call.name !== "desktop" ||
+            !this.handles(call.name) ||
             typeof call.call_id !== "string" ||
             !call.call_id ||
             ids.has(call.call_id) ||
@@ -376,7 +390,7 @@ class Live {
           if (this.seen.has(call.call_id) && call.call_id !== this.started?.id)
             throw Error("Paused · Duplicate or missing tool ID.");
           ids.add(call.call_id);
-          toolSteps(call);
+          if (call.name === "desktop") toolSteps(call);
         }
         if (!calls.length) {
           this.done(this.reply || "Done");
@@ -390,7 +404,7 @@ class Live {
           else await this.perform(call, g);
           if (this.closed || g !== this.generation) return;
         }
-        await this.respond(g);
+        await this.next(calls, g);
       }
     }
   }

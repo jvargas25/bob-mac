@@ -1,0 +1,48 @@
+# Bob on the Mac
+
+This is Jon's fork of [Opensky](https://github.com/saadkamal/opensky), the open-source Skydive. Opensky
+already sees the screen, hears you and drives the Mac. This fork makes it Bob's front door at the desk, so
+talking to it is talking to Bob: the same persona, voice and memory as Bob Face on the glasses, his notes, his
+phone, his agents, and Bob for Chrome for the web.
+
+## How it fits
+
+- **The brain stays on the dashboard.** The app pairs once with Jon's Hermes Dashboard. Each voice session
+  comes from the dashboard: Bob's card, voice and tools, plus this app's screen tool. The OpenAI key never
+  reaches the Mac.
+- **The screen tool runs here.** `desktop` is Opensky's own: real pointer and keys, its review before anything
+  that sends, buys, deletes or agrees, Esc to stop.
+- **Bob's other tools run on the dashboard.** Notes (`search_notes`, `read_note`), the phone, tasks and water,
+  `browser` (Bob for Chrome, in Bob's own window), and `work_on`, which hands bigger jobs to the agents. Their
+  answers come back over the dashboard's event stream, and Bob says each one at the next pause. Only answers to
+  work this Mac handed off are spoken here; the glasses hear their own.
+- **Bob talks back.** Opensky answers in text. With Bob, the session answers out loud: his voice plays in the
+  bar, his words show there too, and he stops the moment you talk.
+
+## Files
+
+- `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
+  Mac" with the code), the session (`POST /api/face/secret`), Bob's tools (`POST /api/face/tool`), and the
+  answer stream (`/api/face/events`).
+- `app/bob-live.js`: `BobLive`, Opensky's live loop (`app/realtime.js`) with the dashboard's session, Bob's
+  tools, his voice and his answers.
+- `app/realtime.js`: three small hooks for that (`sessionConfig`, `handles`, `next`); Opensky's own behavior is
+  unchanged.
+- `app/main.js`: the `bob` connection, first launch pairs with the dashboard, and the voice goes to the bar.
+- `app/bar.js`: plays Bob's voice (24 kHz pieces) and stops it when you talk.
+- `test/bob.test.js`: pairing, the link, and the session with fakes.
+
+## Setup on the Mac
+
+1. `node scripts/check-lockfile.js && npm ci`, then `npm start`.
+2. First launch: the bar shows a code and the dashboard opens. Approve **Bob on the Mac** there with that code.
+3. macOS asks for the microphone, Screen Recording and Accessibility the first time each is needed.
+4. Press the shortcut and talk.
+
+The dashboard address defaults to Jon's; set `bobUrl` in the app's preferences file to use another.
+
+## Keeping up with Opensky
+
+`git remote add upstream https://github.com/saadkamal/opensky`, then merge `upstream/main`. The Bob changes
+sit in their own files apart from the hooks in `realtime.js`, `main.js`, `bar.js`, `providers.js`, `ai.js` and
+the translations.

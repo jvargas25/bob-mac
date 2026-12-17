@@ -41,6 +41,9 @@ const {
 const { LocalCommands, folders, programs, validate } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const Live = require("./realtime");
+// Bob on the Mac (this fork): Jon's dashboard is the brain, this app Bob's body at the desk.
+const BobLive = require("./bob-live");
+const { pair: pairDashboard } = require("./bob");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
 const MiniCPM = require("./minicpm");
@@ -115,6 +118,9 @@ const tr = (text, values) => translate(locale, text, values);
 let visibility;
 const provider = () =>
   config.provider || availableKey(config, providerEnv) || "chatgpt";
+// This fork starts by pairing with Jon's dashboard (Bob becomes the connection); macOS asks for each access
+// when it's first needed.
+const firstPairing = () => !config.provider && !config.bobSecret;
 let auth;
 async function account(login) {
   auth?.close("Sign-in cancelled.");
@@ -837,6 +843,7 @@ function position(size) {
 // The icon, the shortcut and a second launch all lead here.
 function open() {
   if (waylandOnly || config.onboarded) return show();
+  if (firstPairing()) return pairBob();
   if (setup.active) return setup.returnToWindow();
   return setup.open(config.setupStep || "welcome");
 }
@@ -1455,6 +1462,54 @@ let chosen = "";
 function configured() {
   return Boolean(config.provider || availableKey(config, providerEnv));
 }
+// Pairing with Jon's dashboard: a code in the bar, his approval page in the browser, then this Mac's own token,
+// kept encrypted like a key.
+let pairing = null;
+function pairBob() {
+  if (pairing) return pairing;
+  pairing = pairDashboard({
+    url: config.bobUrl,
+    open: (url) => shell.openExternal(url),
+    show: async (code) => {
+      await show();
+      end("notice", {
+        title: tr("Pair Bob on the Mac"),
+        text: tr(
+          "Your dashboard is opening in the browser. Approve “Bob on the Mac” there with the code {code}.",
+          { code },
+        ),
+        right: { label: tr("OK"), act: "dismiss" },
+      });
+    },
+  })
+    .then(({ token }) => {
+      if (!safeStorage.isEncryptionAvailable())
+        throw Error(tr("This Mac can’t keep Bob’s key safely."));
+      write({
+        ...config,
+        provider: "bob",
+        models: { ...config.models, bob: "bob" },
+        bobSecret: safeStorage.encryptString(token).toString("base64"),
+        onboarded: true,
+      });
+      end("notice", {
+        title: tr("Bob is here"),
+        text: tr("Press your shortcut and talk to Bob."),
+        right: { label: tr("OK"), act: "dismiss" },
+      });
+    })
+    .catch((error) =>
+      end("notice", {
+        title: tr("Pairing didn’t finish"),
+        text: error.message,
+        right: { label: tr("OK"), act: "dismiss" },
+      }),
+    )
+    .finally(() => {
+      pairing = null;
+    });
+  return pairing;
+}
 function connect() {
   if (waylandOnly) throw Error(tr(localOnlyMessage));
   if (!configured())
@@ -1467,6 +1522,10 @@ function connect() {
   if (live) return live;
   const mode = provider();
   const key = apiKey();
+  if (mode === "bob" && !key) {
+    pairBob();
+    throw Error(tr("Approve Bob on the Mac on your dashboard first."));
+  }
   if (slots[mode] && mode !== "custom" && !key)
     throw Error("Check your " + serviceName(mode) + " API key.");
   const Client = {
@@ -1474,6 +1533,7 @@ function connect() {
     openai: OpenAI,
     google: Google,
     api: Live,
+    bob: BobLive,
     gemini: Gemini,
     routerlive: Gemini,
     here: LocalVision,
@@ -1506,6 +1566,11 @@ function connect() {
       refreshSettings();
     },
     audioEnabled: !!config.routerAudio,
+    // Bob: his dashboard, his voice out loud, and a sign-off that stops listening.
+    bobUrl: config.bobUrl,
+    speak: (pcm) => ui("speak", pcm),
+    hush: () => ui("hush"),
+    standBy: () => stop(),
     localVoice: mode === "chatgpt" && !!config.localVoice,
     language: languageCode(config.language),
     preferences: [languageInstructions(config.language), config.preferences]
@@ -2148,7 +2213,9 @@ else
       barReady = true;
       if (startedAtLogin) return;
       if (!waylandOnly && !config.onboarded)
-        return setup.open(config.setupStep || "welcome");
+        return firstPairing()
+          ? pairBob()
+          : setup.open(config.setupStep || "welcome");
       if (process.argv.includes("--settings") && !waylandOnly)
         return choose("settings");
       visibility.showOnReady(show, voice);
