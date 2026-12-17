@@ -193,7 +193,7 @@ function approve(
         });
       // Start after the question is on screen. Only a whole “Allow” counts,
       // and paying, deleting and running commands can’t be allowed this way.
-      voice = listen?.({
+      voice = (typeof listen === "function" ? listen : undefined)?.({
         words: { yes: words.yes, no: words.no },
         answer: (yes) => {
           if (pending !== panel) return;
