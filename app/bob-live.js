@@ -4,8 +4,10 @@
 // dashboard. Work handed to the agents comes back later and Bob says it, between turns.
 const { EventEmitter } = require("node:events");
 const WebSocket = require("ws");
+const { setTimeout: wait } = require("node:timers/promises");
 const Live = require("./realtime");
-const { tool: desktop } = require("./commands");
+const { tool: desktop, validate } = require("./commands");
+const { Speech } = require("./speech");
 const { BobLink } = require("./bob");
 
 // How the screen tool works, for Bob's session (the dashboard adds it after Bob's own card).
@@ -15,6 +17,10 @@ const DESKTOP_NOTE = `desktop runs here, on ${process.platform === "darwin" ? "m
 const SESSION_WAIT = 30_000;
 // While it does, the microphone keeps going: the last 3 seconds of it are kept (50 pieces a second).
 const HELD_AUDIO = 150;
+// Instant commands (Jon, 12/17: "do number 3"): with Opensky's local Whisper in Bob.app, a short phrase that is
+// one of Opensky's own commands ("scroll down", "next tab") runs here at once, and the voice model isn't asked.
+// Anything else waits at most this long for that check, then goes to Bob.
+const LOCAL_WAIT = 400;
 // Tools that end the turn without a word (noise, a sign-off).
 const QUIET = new Set(["wait_for_user", "stand_by"]);
 // What the bar says while a tool runs on the dashboard.
@@ -141,6 +147,50 @@ class BobLive extends Live {
     this.mine = new Set();
     this.waiting = [];
     this.stopEvents = link.events((answer) => this.answer(answer));
+    // The same microphone, heard here too: only short phrases are transcribed, while he pauses.
+    if (callbacks.recognize && this.shortcuts?.match) {
+      this.heard = new Speech(
+        () => {
+          let resolve;
+          const promise = new Promise((r) => (resolve = r));
+          this.local = { promise, resolve };
+        },
+        (_audio, pending) => this.heardLocally(pending),
+        undefined,
+        24000,
+      );
+      this.heard.useLocalTranscription(callbacks.recognize);
+    }
+  }
+  audio(bytes) {
+    super.audio(bytes);
+    this.heard?.push(bytes);
+  }
+  // What Whisper made of a short phrase (it starts while he pauses), or nothing for a longer one.
+  async heardLocally(pending) {
+    const local = this.local;
+    if (!local) return;
+    const text = pending ? await pending.result.catch(() => null) : null;
+    local.resolve(typeof text === "string" ? text.trim() : null);
+  }
+  // At the end of his turn: one of Opensky's own commands runs here; anything else goes on to Bob.
+  async instant() {
+    const local = this.local;
+    this.local = null;
+    if (!local) return false;
+    const g = this.generation;
+    const text = await Promise.race([
+      local.promise,
+      wait(LOCAL_WAIT).then(() => null),
+    ]);
+    const step = text ? this.shortcuts.match(text, this.language) : null;
+    if (!step || this.closed || g !== this.generation) return false;
+    this.stopPreview();
+    const result = await this.act(validate([step]), true);
+    if (this.closed || g !== this.generation) return true;
+    this.shortcuts.completed?.(step);
+    this.done(result || "Done · " + text);
+    return true;
   }
   // The dashboard made the session (Bob's instructions, tools and voice). Only how turns work changes here:
   // Opensky starts each answer itself, with the screen attached, and Bob answers out loud.
@@ -250,6 +300,9 @@ class BobLive extends Live {
       case "input_audio_buffer.speech_started":
         // He's talking: Bob stops at once.
         this.hush?.();
+        break;
+      case "input_audio_buffer.committed":
+        if (this.speaking === this.generation && (await this.instant())) return;
         break;
       case "response.done":
         // Live runs the turn's tools inside its response.done; an answer waits until they're done.

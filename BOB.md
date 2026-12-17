@@ -19,6 +19,15 @@ phone, his agents, and Bob for Chrome for the web.
 - **Bob talks back.** Opensky answers in text. With Bob, the session answers out loud: his voice plays in the
   bar, his words show there too, and he stops the moment you talk.
 
+## Speed
+
+- **Warm start:** showing the bar asks the dashboard for the next session, so it's ready when Jon speaks.
+- **Answer quickly** (Preferences → Voice): Bob answers after Opensky's 270 ms pause instead of waiting for the end
+  of a thought.
+- **Instant commands:** with the local speech recognizer, a short phrase that is one of Opensky's own commands
+  ("scroll down", "next tab", "zoom in") runs on the Mac at once and the voice model isn't asked; anything else
+  waits at most 0.4 s for that check, then goes to Bob. The same recognizer hears yes or no for approvals.
+
 ## Files
 
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
@@ -39,7 +48,9 @@ Bob runs as his own app, **Bob.app**, so macOS gives its permissions to Bob. (St
 borrows Terminal's permissions instead, and granting Electron doesn't help.)
 
 1. Once, in Terminal: `cd ~/bob-mac && bash scripts/bob-app.sh`. It builds Bob.app for this Mac (signed for this
-   Mac only), puts it in Applications and opens it. Run it again after pulling changes.
+   Mac only), puts it in Applications and opens it. Run it again after pulling changes. It also builds Opensky's
+   local speech recognizer (whisper.cpp, which needs cmake: installed with Homebrew when that's there), for instant
+   commands and spoken approvals; without cmake Bob still works, without those.
 2. First launch: the bar shows a code and the dashboard opens. Approve **Bob on the Mac** there with that code.
 3. macOS asks for the microphone. For Screen Recording and Accessibility, use **Turn on access** in Bob's menu, switch
    on **Bob** in System Settings, then **Quit & Reopen**. A rebuild can ask for them again.

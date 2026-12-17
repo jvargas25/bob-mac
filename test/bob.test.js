@@ -546,3 +546,72 @@ test("quick turns use a 270 ms pause; the default waits for the thought", () => 
     "Opensky still starts each answer, with the screen",
   );
 });
+
+// ---------- instant commands with Opensky's local Whisper ----------
+
+const { LocalCommands } = require("../app/commands");
+const block = (amplitude) => {
+  const b = Buffer.alloc(960);
+  for (let i = 0; i < 480; i++)
+    b.writeInt16LE(i % 2 ? amplitude : -amplitude, i * 2);
+  return b;
+};
+function instantSetup(heard) {
+  const out = { acted: [], done: [], transcribed: 0 };
+  const link = {
+    secret: async () => ({}),
+    events: () => () => {},
+    ack: async () => {},
+    log: () => {},
+  };
+  const client = new BobLive(
+    "tok",
+    {
+      link,
+      preferences: "",
+      language: "en",
+      shortcuts: new LocalCommands(),
+      recognize: async () => (out.transcribed++, heard),
+      status: () => {},
+      error: (e) => assert.fail(e),
+      cancel: () => {},
+      done: (s) => out.done.push(s),
+      frame: async () => "data:image/jpeg;base64,AA==",
+      act: async (steps) => (out.acted.push(steps), ""),
+    },
+    Socket,
+  );
+  return { client, out };
+}
+async function say(client) {
+  client.ws.open();
+  await client.receive({ type: "input_audio_buffer.speech_started" });
+  for (let i = 0; i < 20; i++) client.audio(block(4000));
+  for (let i = 0; i < 14; i++) client.audio(block(0));
+  await new Promise((r) => setImmediate(r));
+  client.ws.sent.length = 0;
+  await client.receive({ type: "input_audio_buffer.committed" });
+}
+
+test("“scroll down” runs here at once, and the voice model isn't asked", async () => {
+  const { client, out } = instantSetup("Scroll down.");
+  await say(client);
+  assert.equal(out.transcribed, 1, "transcribed while he paused");
+  assert.equal(out.acted.length, 1);
+  assert.equal(out.acted[0][0].action, "scroll");
+  assert.ok(
+    !client.ws.sent.some((m) => m.type === "response.create"),
+    "no answer asked of the model",
+  );
+  assert.equal(out.done.length, 1);
+});
+
+test("anything else goes on to Bob", async () => {
+  const { client, out } = instantSetup("What's on my calendar today?");
+  await say(client);
+  assert.deepEqual(out.acted, []);
+  assert.ok(
+    client.ws.sent.some((m) => m.type === "response.create"),
+    "Bob answers it",
+  );
+});

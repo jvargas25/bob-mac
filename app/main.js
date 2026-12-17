@@ -1579,6 +1579,13 @@ function connect() {
     // Bob: his dashboard, his voice out loud, and a sign-off that stops listening.
     bobUrl: config.bobUrl,
     quickTurns: !!config.quickTurns,
+    // Bob.app with Opensky's local Whisper: instant commands are heard here too.
+    ...(mode === "bob" && whisper && !whisper.incomplete
+      ? {
+          recognize: (audio, signal) =>
+            transcribe(audio, fetch, signal, languageCode(config.language), tr),
+        }
+      : {}),
     speak: (pcm) => ui("speak", pcm),
     hush: () => ui("hush"),
     standBy: () => stop(),
