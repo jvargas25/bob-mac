@@ -1,0 +1,22 @@
+{
+  "appId": "com.jvargas.bob",
+  "productName": "Bob",
+  "icon": "assets/icon.png",
+  "npmRebuild": false,
+  "directories": { "output": "dist-bob" },
+  "files": [
+    "app/**",
+    "assets/**",
+    "!node_modules/@tesseract.js-data/eng/4.0.0/**",
+    "!node_modules/@koromix/koffi-win32-*/**",
+    "!node_modules/@koromix/koffi-linux-*/**"
+  ],
+  "mac": {
+    "target": ["dir"],
+    "identity": null,
+    "hardenedRuntime": false,
+    "extendInfo": {
+      "NSMicrophoneUsageDescription": "Bob listens while you talk to him."
+    }
+  }
+}

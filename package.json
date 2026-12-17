@@ -8,6 +8,7 @@
   "main": "app/main.js",
   "scripts": {
     "start": "node scripts/start.js",
+    "bob-app": "bash scripts/bob-app.sh",
     "cli": "node bin/opensky-cli.js",
     "test": "node --test",
     "pack": "npm run servers && electron-builder --dir --config.appId=app.opensky.desktop.dev --config.mac.extendInfo.CFBundleDisplayName=\"Opensky Dev\"",

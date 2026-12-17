@@ -30,14 +30,21 @@ phone, his agents, and Bob for Chrome for the web.
   unchanged.
 - `app/main.js`: the `bob` connection, first launch pairs with the dashboard, and the voice goes to the bar.
 - `app/bar.js`: plays Bob's voice (24 kHz pieces) and stops it when you talk.
+- `bob-builder.json` and `scripts/bob-app.sh`: Bob.app (`com.jvargas.bob`), built on the Mac and put in Applications.
 - `test/bob.test.js`: pairing, the link, and the session with fakes.
 
 ## Setup on the Mac
 
-1. `node scripts/check-lockfile.js && npm ci`, then `npm start`.
+Bob runs as his own app, **Bob.app**, so macOS gives its permissions to Bob. (Started with `npm start`, the app
+borrows Terminal's permissions instead, and granting Electron doesn't help.)
+
+1. Once, in Terminal: `cd ~/bob-mac && bash scripts/bob-app.sh`. It builds Bob.app for this Mac (signed for this
+   Mac only), puts it in Applications and opens it. Run it again after pulling changes.
 2. First launch: the bar shows a code and the dashboard opens. Approve **Bob on the Mac** there with that code.
-3. macOS asks for the microphone, Screen Recording and Accessibility the first time each is needed.
-4. Press the shortcut and talk.
+3. macOS asks for the microphone. For Screen Recording and Accessibility, use **Turn on access** in Bob's menu, switch
+   on **Bob** in System Settings, then **Quit & Reopen**. A rebuild can ask for them again.
+4. From then on, open Bob from Applications, the Dock or Spotlight, and press Ctrl+Space to talk. **Start at
+   login** is in Bob's Preferences.
 
 The dashboard address defaults to Jon's; set `bobUrl` in the app's preferences file to use another.
 
