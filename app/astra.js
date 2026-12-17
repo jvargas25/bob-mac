@@ -9,8 +9,15 @@ const { codexModels } = require("./providers");
 const FAST = ["ultrafast", "priority"];
 const SIGN_IN = "Sign in with ChatGPT so Astra can work your screen.";
 // What Astra is told about who's asking (its own instructions are Opensky's, for working a screen).
-const NOTE =
-  "Tasks come from Bob, the user's voice assistant, who passes on what the user asked. Do the task on the screen. Then reply in one or two short sentences: what you did, or what stopped you and what is on the screen now. Bob reads your reply to the user.";
+// 12/17 (Jon: "The speed is just nothing like the demos"): the quick way first, many steps per look.
+const NOTE = [
+  "Tasks come from Bob, the user's voice assistant, who passes on what the user asked. Do the task on the screen. Then reply in one or two short sentences: what you did, or what stopped you and what is on the screen now. Bob reads your reply to the user.",
+  "Be fast. Use the keyboard wherever it's shorter than the mouse: the open action for apps and folders (files, downloads, chrome); in a browser primary+l then an address and Enter, a site's search URL instead of its search box, primary+t for a new tab, a click with hold primary to open a link in a new tab (several in one call), primary+w to close one. Put every step you can predict into one desktop call (up to 8, waits included) and look again only when you can't predict the screen. Don't check what you can already see.",
+  "If a site shows a bot check or CAPTCHA, stop and say so: the user does those himself.",
+].join("\n");
+// A conversation's Astra starts a fresh thread after a quiet spell or many tasks, so its history doesn't slow it.
+const FRESH_FOR = 15 * 60 * 1000;
+const TASKS_PER_THREAD = 25;
 
 // The newest Astra on this account, on its fastest tier.
 function pickAstra(models) {
@@ -50,14 +57,26 @@ class Hands {
       // Astra's model isn't the one Settings shows.
       selected: undefined,
       preferences: [NOTE, callbacks.preferences].filter(Boolean).join("\n"),
+      // What Astra is doing shows in the bar, marked as Astra's (Jon: "I can't tell if Astra 6.3 is working on it").
+      status: (text) => callbacks.status?.("Astra · " + text),
     };
+    this.now = callbacks.now || Date.now;
     this.Client = Client;
     this.Transport = Transport;
     this.current = null;
   }
   // Throws when ChatGPT's connector isn't on this Mac.
   warm() {
+    if (
+      this.client &&
+      !this.client.closed &&
+      !this.current &&
+      (this.now() - this.used > FRESH_FOR || this.tasks >= TASKS_PER_THREAD)
+    )
+      this.client.close();
     if (this.client && !this.client.closed) return this.client;
+    this.used = this.now();
+    this.tasks = 0;
     const settle = (error, reply) => {
       const task = this.current;
       this.current = null;
@@ -90,6 +109,8 @@ class Hands {
     } catch (error) {
       return Promise.reject(error);
     }
+    this.used = this.now();
+    this.tasks++;
     return new Promise((resolve, reject) => {
       this.current = { resolve, reject };
       const stop = () => {

@@ -542,6 +542,10 @@ function change(name, value) {
     return settings();
   }
   const next = setOption(config, name, value);
+  if (name === "astra" && !value) {
+    astraHands?.close();
+    astraHands = null;
+  }
   // Sharing names is a choice for the current AI. Voice off means off.
   if (name === "voice" && !value) next.autoListen = false;
   if (name === "autoListen" && value && config.voice === false)
@@ -569,7 +573,8 @@ function change(name, value) {
 // GPT-6.3 Astra through ChatGPT. Turning it on gets ChatGPT's connector if it's missing and signs in once; the
 // newest Astra and its fastest tier are picked again for each conversation (app/astra.js).
 let astraSetup = null,
-  astraSignIn = false;
+  astraSignIn = false,
+  astraHands = null;
 function setupAstra() {
   if (astraSetup) return astraSetup;
   // Set before show() runs, so the bar doesn't offer what's already being set up.
@@ -1557,11 +1562,12 @@ async function execute(steps, localOnly, resolveStep) {
         if (process.platform === "win32")
           alignWindowsPointer(last, current, screen, driver.move, mode);
       }
-      await driver.click(
-        last,
-        a === "right_click" ? "right" : "left",
-        a === "double_click" ? 2 : 1,
-      );
+      const button = a === "right_click" ? "right" : "left";
+      const count = a === "double_click" ? 2 : 1;
+      // Keys held during the click (primary: a link in a new tab), where the driver can.
+      if (s.hold && driver.clickWith)
+        await driver.clickWith(last, button, count, s.hold);
+      else await driver.click(last, button, count);
     }
     if (a === "scroll") {
       await check();
@@ -1803,9 +1809,10 @@ function connect() {
     },
     arm,
   };
-  // Bob with Astra: one Astra per conversation, kept warm, doing the screen work he hands it.
+  // Bob with Astra: one Astra for the app, kept warm between conversations (Jon, 12/17: a delay before anything
+  // happened), doing the screen work he hands it. app/astra.js gives it a fresh thread after a quiet spell.
   if (mode === "bob" && config.astra === true) {
-    const hands = new Hands(callbacks);
+    const hands = (astraHands ??= new Hands(callbacks));
     callbacks.hands = hands;
     callbacks.screenTask = (task, signal) =>
       hands.run(task, signal).catch((error) => {
@@ -2417,6 +2424,7 @@ else
     });
   });
 app.on("will-quit", () => {
+  astraHands?.close();
   cleanup();
   globalShortcut.unregisterAll();
 });

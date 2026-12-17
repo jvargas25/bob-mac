@@ -9,6 +9,7 @@ const Live = require("./realtime");
 const { tool: desktop, validate } = require("./commands");
 const { Speech } = require("./speech");
 const { screenTool } = require("./astra");
+const { openTool, filesTool, runMac, MAC_TOOLS } = require("./mac-actions");
 const { BobLink } = require("./bob");
 
 // How the screen tool works, for Bob's session (the dashboard adds it after Bob's own card).
@@ -28,9 +29,14 @@ const LOCAL_WAIT = 400;
 const RELOOK = /^Paused · (?:The target changed|Waiting for a new screen)/;
 const RELOOKS = 2;
 // With Astra set up, Bob gets screen (Astra does it) in place of desktop (his own clicks).
-const SCREEN_NOTE = `screen hands what's on his Mac to a fast computer-use model (GPT-6.3 Astra): say the whole task in words, it does it with the real pointer and keys and tells you what it did. Use it for anything on his screen or in his Mac apps. While it works, say a few words at most. Use browser instead for web work out of his way, in your own Chrome window.`;
+// Jon, 12/17: "The speed is just nothing like the demos." The quickest hands first: open_on_mac and find_files run
+// at once with no model; screen (Astra) does the clicking and typing. Everything happens in front of him.
+const QUICK_NOTE = `open_on_mac opens apps, web pages (several at once become tabs in his browser) and folders instantly, and find_files shows files in a Finder window instantly (a folder, a kind, how recent). Use them first whenever they're all it takes, and go straight to a site's search results by URL (amazon.com/s?k=flip+flops, walmart.com/search?q=flip+flops) instead of typing into its search box.`;
+const SCREEN_NOTE = `${QUICK_NOTE} screen hands everything else on his screen to GPT-6.3 Astra, a fast computer-use model working his real pointer and keys in his own apps and browser: say the whole task, including what's already open, e.g. "In Chrome, on the Amazon flip-flops results tab, open the first six products in new tabs, then do the same on the Walmart tab." It tells you what it did. Combine them: open_on_mac first, then screen for the clicking. While screen works, say a few words at most; never say it's done before it tells you.`;
 const clientTools = (astra) =>
-  astra ? [[screenTool], SCREEN_NOTE] : [[desktop], DESKTOP_NOTE];
+  astra
+    ? [[screenTool, openTool, filesTool], SCREEN_NOTE]
+    : [[desktop, openTool, filesTool], `${QUICK_NOTE} ${DESKTOP_NOTE}`];
 // Tools that end the turn without a word (noise, a sign-off).
 const QUIET = new Set(["wait_for_user", "stand_by"]);
 // What the bar says while a tool runs on the dashboard.
@@ -41,6 +47,8 @@ const DOING = {
   work_on: "Handing it off…",
   phone: "On your phone…",
   look: "Looking…",
+  open_on_mac: "Opening…",
+  find_files: "Finding your files…",
 };
 
 // Warm start (Jon, 12/17: "do number 1"): the bar showing asks the dashboard for the next session, so it's ready
@@ -297,13 +305,49 @@ class BobLive extends Live {
     let output = "No task given. Say the whole task in words.";
     if (task) {
       const hold = (this.handing = new AbortController());
+      const started = Date.now();
+      let how = "done";
       try {
         output = String((await this.screenTask(task, hold.signal)) || "Done");
       } catch (error) {
         output = "That didn’t work: " + error.message;
+        how = "failed: " + String(error.message).slice(0, 100);
       } finally {
         if (this.handing === hold) this.handing = null;
       }
+      // How long Astra took, in the dashboard's log, so Bob's builder can see where the time goes.
+      this.link.log?.(
+        `screen ${((Date.now() - started) / 1000).toFixed(1)}s ${how}`,
+      );
+    }
+    if (this.closed || g !== this.generation) return;
+    this.send("conversation.item.create", {
+      item: {
+        type: "function_call_output",
+        call_id: call.call_id,
+        output: output.slice(0, 4000),
+      },
+    });
+  }
+  // open_on_mac and find_files: macOS does them here at once (app/mac-actions.js).
+  async onMac(call, g) {
+    if (
+      typeof call.call_id !== "string" ||
+      !call.call_id ||
+      this.seen.has(call.call_id)
+    )
+      throw Error("Paused · Duplicate or missing tool ID.");
+    this.seen.add(call.call_id);
+    this.status(this.say(DOING[call.name]));
+    let output;
+    try {
+      const args = JSON.parse(call.arguments || "{}");
+      output = String(await (this.macAction || runMac)(call.name, args));
+    } catch (error) {
+      output = "That didn’t work: " + error.message;
+      this.link.log?.(
+        `${call.name} failed: ${String(error.message).slice(0, 100)}`,
+      );
     }
     if (this.closed || g !== this.generation) return;
     this.send("conversation.item.create", {
@@ -316,6 +360,7 @@ class BobLive extends Live {
   }
   async perform(call, g) {
     if (call.name === "screen" && this.screenTask) return this.handOff(call, g);
+    if (Object.hasOwn(MAC_TOOLS, call.name)) return this.onMac(call, g);
     if (call.name === "desktop") {
       try {
         return await super.perform(call, g);
@@ -445,8 +490,8 @@ class BobLive extends Live {
   }
   close() {
     this.stopEvents?.();
+    // Astra stays warm for the next conversation (main.js keeps one); only its task in hand stops.
     this.handing?.abort();
-    this.hands?.close();
     super.close();
   }
 }

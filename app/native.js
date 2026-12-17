@@ -79,12 +79,13 @@ function quartz() {
   return {
     typing: () => idle(1, 10) < 0.032,
     move: (p) => emit(mouse(null, 5, p, 0)),
-    click(p, button, count) {
+    click(p, button, count, mask = 0) {
       const right = button === "right";
       for (let i = 1; i <= count; i++)
         for (const type of right ? [3, 4] : [1, 2]) {
           const e = mouse(null, type, p, +right);
           field(e, 1, i);
+          if (mask) flags(e, mask);
           emit(e);
         }
     },
@@ -155,15 +156,36 @@ function windows() {
   };
 }
 const driver = mac ? quartz() : windows();
+const modifiers = {
+  primary: 1 << 20,
+  meta: 1 << 20,
+  shift: 1 << 17,
+  ctrl: 1 << 18,
+  alt: 1 << 19,
+};
+// A click with keys held (primary opens a link in a new tab), as a person does it: keys down, click, keys up.
+driver.clickWith = (p, button, count, hold) => {
+  const chord = normalizeShortcut(hold).split("+");
+  if (chord.some((k) => !Object.hasOwn(modifiers, k)))
+    throw Error("Unsupported shortcut");
+  let mask = 0;
+  const held = [];
+  try {
+    for (const k of chord) {
+      mask |= modifiers[k];
+      driver.key(keys[k][mac ? 0 : 1], true, mask);
+      held.unshift(k);
+    }
+    driver.click(p, button, count, mask);
+  } finally {
+    for (const k of held) {
+      mask &= ~modifiers[k];
+      driver.key(keys[k][mac ? 0 : 1], false, mask);
+    }
+  }
+};
 driver.press = (value) => {
   const chord = normalizeShortcut(value).split("+");
-  const modifiers = {
-    primary: 1 << 20,
-    meta: 1 << 20,
-    shift: 1 << 17,
-    ctrl: 1 << 18,
-    alt: 1 << 19,
-  };
   if (
     chord.length > 5 ||
     chord.some(

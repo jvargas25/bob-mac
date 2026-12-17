@@ -55,6 +55,7 @@ did, then Bob looks at the screen and tells Jon.
 - `app/astra.js`: Astra (the ChatGPT connection held to the newest Astra on its fastest tier), `Hands` (one warm
   Astra per conversation, one task at a time) and the `screen` tool.
 - `app/bar.js`: plays Bob's voice (24 kHz pieces) and stops it when you talk.
+- `app/mac-actions.js`: `open_on_mac` and `find_files`, the instant hands (`test/mac-actions.test.js`).
 - `app/bob-update.js`: Bob.app updating himself from his folder (`test/bob-update.test.js`).
 - `bob-builder.json` and `scripts/bob-app.sh`: Bob.app (`com.jvargas.bob`), built on the Mac and put in Applications.
 - `test/bob.test.js`: pairing, the link, and the session with fakes; `test/astra.test.js`: Astra's pick and
@@ -76,6 +77,24 @@ borrows Terminal's permissions instead, and granting Electron doesn't help.)
    login** is in Bob's Preferences.
 
 The dashboard address defaults to Jon's; set `bobUrl` in the app's preferences file to use another.
+
+## Speed (12/17, after Jon's first tries with Astra)
+
+Jon: "When I told it to open Amazon and find me some flip-flops, it did it in the browser, and I didn't know what was
+happening because the browser was not front and center. It kept running into a bot check." And "The speed is just
+nothing like the demos."
+
+- **In front of him:** with Astra, Bob's session has no background browser (the dashboard leaves it out when the app
+  sends `screen`). Everything happens in Jon's own apps and browser.
+- **Instant hands, no model:** `open_on_mac` opens apps (`open -a`), web pages (several become tabs in his browser) and
+  folders in his home folder at once; Bob goes straight to a site's search results by URL. `find_files` shows files in
+  a Finder search window (a saved search over a folder: kind, how recent, name) and says how many and the newest
+  (`app/mac-actions.js`). Bob uses them first and hands only the clicking to Astra.
+- **Astra, warm and quick:** one Astra for the app, kept between conversations (a fresh thread after 15 quiet minutes
+  or 25 tasks). It's told to use the keyboard, site search URLs, several steps per look, and a click with `hold:
+"primary"` (new: Opensky's click can hold keys) to open links in new tabs. It stops at bot checks.
+- **Visible:** Astra's progress shows in the bar as "Astra · …". Each screen task's time goes to the dashboard log
+  (`mac: screen 6.2s done`).
 
 ## Updates and permissions
 

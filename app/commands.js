@@ -274,6 +274,11 @@ const tool = {
               type: "integer",
               description: "Scroll amount. Positive down.",
             },
+            hold: {
+              type: "string",
+              description:
+                "click: keys held while clicking, e.g. primary to open a link in a new tab, shift",
+            },
             seconds: {
               type: "number",
               description: "Recording length, 1–15 seconds",
@@ -310,6 +315,17 @@ function validate(steps) {
       s.text = normalizeShortcut(s.text);
       if (!chordOnly.test(s.text)) throw Error("Unsupported shortcut");
     }
+    // Bob on the Mac (12/17: six results opened as tabs): a click with keys held, primary for a new tab.
+    if (s.hold != null && s.hold !== "") {
+      const held = normalizeShortcut(String(s.hold)).split("+");
+      if (
+        !a.includes("click") ||
+        held.length > 3 ||
+        held.some((k) => !["primary", "shift", "alt", "ctrl"].includes(k))
+      )
+        throw Error("Invalid hold");
+      s.hold = held.join("+");
+    } else delete s.hold;
     if (a === "scroll" && (!Number.isInteger(s.dy) || Math.abs(s.dy) > 3000))
       throw Error("Invalid scroll amount");
     if (

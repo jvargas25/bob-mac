@@ -688,10 +688,17 @@ test("with Astra, Bob's session gets the screen tool in place of his own clicks"
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(
     asked.map(([names]) => names),
-    [["screen"], ["desktop"]],
+    [
+      ["screen", "open_on_mac", "find_files"],
+      ["desktop", "open_on_mac", "find_files"],
+    ],
+    "the instant tools either way",
   );
   assert.equal(asked[0][1], BobLive.SCREEN_NOTE);
-  assert.equal(asked[1][1], BobLive.DESKTOP_NOTE);
+  assert.match(asked[0][1], /open_on_mac first, then screen for the clicking/);
+  assert.match(asked[0][1], /amazon\.com\/s\?k=flip\+flops/);
+  assert.doesNotMatch(asked[0][1], /browser instead/, "no background browser");
+  assert.ok(asked[1][1].endsWith(BobLive.DESKTOP_NOTE));
   // A warm session made for the other set of tools isn't used.
   const fetch = async () =>
     json(200, { value: "ek_warm", urls: { ws: "wss://realtime.example/v1" } });
@@ -785,4 +792,45 @@ test("Jon talking stops Astra's task, and its late reply is dropped", async () =
     "no answer for a turn that's over",
   );
   client.close();
+});
+
+// ---------- the instant hands (Jon, 12/17: "The speed is just nothing like the demos") ----------
+
+test("open_on_mac runs here at once, and Bob answers without a new screenshot", async () => {
+  const ran = [];
+  const { client, ws, out } = setup(
+    {},
+    {
+      screenTask: async () => "",
+      macAction: async (name, args) => (
+        ran.push([name, args]),
+        "Opened 2 pages as tabs."
+      ),
+    },
+  );
+  ws.open();
+  await client.ask("Open Amazon and Walmart and search for flip flops");
+  ws.sent.length = 0;
+  const urls = ["amazon.com/s?k=flip+flops", "walmart.com/search?q=flip+flops"];
+  await turn(client, "r1", [call("open_on_mac", { urls }, "c1")]);
+  assert.deepEqual(ran, [["open_on_mac", { urls }]]);
+  const output = ws.sent.find((m) => m.item?.type === "function_call_output");
+  assert.equal(output.item.output, "Opened 2 pages as tabs.");
+  assert.deepEqual(types(ws), ["conversation.item.create", "response.create"]);
+  assert.ok(out.statuses.includes("Opening…"));
+  assert.deepEqual(out.toolCalls, [], "nothing went to the dashboard");
+});
+
+test("Astra's time on each task goes to the dashboard's log", async () => {
+  const { client, ws, out } = setup(
+    {},
+    { screenTask: async () => "Opened six tabs." },
+  );
+  ws.open();
+  await client.ask("Open six results");
+  await turn(client, "r1", [call("screen", { task: "Open six." }, "c1")]);
+  assert.ok(
+    out.logged.some((l) => /^screen \d+\.\ds done$/.test(l)),
+    JSON.stringify(out.logged),
+  );
 });

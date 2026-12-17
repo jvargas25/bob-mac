@@ -181,3 +181,59 @@ test("Astra is told who's asking", () => {
   assert.match(NOTE, /Bob/);
   assert.match(NOTE, /one or two short sentences/);
 });
+
+test("Astra's progress shows in the bar as Astra's, and a quiet Astra starts a fresh thread", async () => {
+  const { Mock, made } = transport();
+  const statuses = [];
+  let now = 0;
+  const hands = new Hands(
+    { ...callbacks(), status: (s) => statuses.push(s), now: () => now },
+    undefined,
+    Mock,
+  );
+  const reply = hands.run("Open Finder.");
+  await until(() => made[0] && turnStarted(made[0]));
+  assert.ok(
+    statuses.length && statuses.every((s) => s.startsWith("Astra · ")),
+    JSON.stringify(statuses),
+  );
+  finish(made[0], "Opened Finder.");
+  await reply;
+  hands.warm();
+  assert.equal(made.length, 1, "warm within a few minutes: the same thread");
+  now += 16 * 60 * 1000;
+  hands.warm();
+  assert.equal(made.length, 2, "after a quiet spell: a fresh thread");
+  assert.ok(made[0].closed);
+  hands.close();
+});
+
+test("a click can hold keys: primary opens a link in a new tab", () => {
+  const { validate } = require("../app/commands");
+  assert.equal(
+    validate([{ action: "click", x: 5, y: 5, hold: "Cmd", effect: "none" }])[0]
+      .hold,
+    "primary",
+  );
+  assert.throws(
+    () =>
+      validate([
+        { action: "press", text: "enter", hold: "primary", effect: "none" },
+      ]),
+    /Invalid hold/,
+  );
+  assert.throws(
+    () =>
+      validate([
+        { action: "click", x: 5, y: 5, hold: "primary+q", effect: "none" },
+      ]),
+    /Invalid hold/,
+  );
+  assert.equal(
+    "hold" in
+      validate([{ action: "click", x: 5, y: 5, hold: "", effect: "none" }])[0],
+    false,
+  );
+  assert.match(NOTE, /hold primary to open a link in a new tab/);
+  assert.match(NOTE, /bot check or CAPTCHA, stop/);
+});
