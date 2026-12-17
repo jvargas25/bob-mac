@@ -362,7 +362,12 @@ const guard = new Guard({
 });
 // People who set up an earlier version keep the questions they chose then.
 function reviewMode() {
-  return config.reviewMode || (config.onboarded ? "all" : "matters");
+  // Bob (Jon, 12/17: "It keeps asking me for permission to click"): pairing marks setup done without a mode, which
+  // upstream reads as an old install that approved everything. Bob asks only when it matters unless Jon chooses.
+  return (
+    config.reviewMode ||
+    (config.onboarded && config.provider !== "bob" ? "all" : "matters")
+  );
 }
 // The answer to a question is always recognized on this computer. Without a
 // speech server here, people click or use the keys. It never goes to an AI.
@@ -1501,6 +1506,7 @@ function pairBob() {
         models: { ...config.models, bob: "bob" },
         bobSecret: safeStorage.encryptString(token).toString("base64"),
         onboarded: true,
+        reviewMode: config.reviewMode || "matters",
       });
       end("notice", {
         title: tr("Bob is here"),
