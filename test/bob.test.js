@@ -615,3 +615,43 @@ test("anything else goes on to Bob", async () => {
     "Bob answers it",
   );
 });
+
+test("a target that changed gets a fresh look, twice at most, instead of stopping", async () => {
+  const { client, ws, out } = setup();
+  let tries = 0;
+  client.act = async () => {
+    tries++;
+    throw Error("Paused · The target changed. Ask again.");
+  };
+  ws.open();
+  await client.ask("Click my second profile");
+  const click = (id) =>
+    call(
+      "desktop",
+      { steps: [{ action: "click", x: 600, y: 500, effect: "none" }] },
+      id,
+    );
+  ws.sent.length = 0;
+  await turn(client, "r1", [click("c1")]);
+  assert.deepEqual(out.errors, [], "not stopped");
+  assert.match(
+    ws.sent.find((m) => m.item?.call_id === "c1").item.output,
+    /screen changed/,
+  );
+  assert.ok(
+    ws.sent.some((m) => m.item?.content?.some((c) => c.type === "input_image")),
+    "a fresh screenshot",
+  );
+  await turn(client, "r2", [click("c2")]);
+  assert.deepEqual(out.errors, []);
+  await assert.rejects(
+    turn(client, "r3", [click("c3")]),
+    /target changed/,
+    "the third time it stops, as Opensky does",
+  );
+  assert.equal(
+    tries,
+    3,
+    "each try was a new decision on a new screenshot, never a repeat of the same click",
+  );
+});

@@ -21,6 +21,11 @@ const HELD_AUDIO = 150;
 // one of Opensky's own commands ("scroll down", "next tab") runs here at once, and the voice model isn't asked.
 // Anything else waits at most this long for that check, then goes to Bob.
 const LOCAL_WAIT = 400;
+// Jon, 12/17: "It keeps pausing and saying the target changed." Opensky never acts on a target that no longer
+// looks as it did in the screenshot (still loading, moving, lit up under the pointer). For Bob that ends the step,
+// not the conversation: he gets a fresh look and decides again, at most twice per request. Nothing is clicked twice.
+const RELOOK = /^Paused · (?:The target changed|Waiting for a new screen)/;
+const RELOOKS = 2;
 // Tools that end the turn without a word (noise, a sign-off).
 const QUIET = new Set(["wait_for_user", "stand_by"]);
 // What the bar says while a tool runs on the dashboard.
@@ -242,8 +247,34 @@ class BobLive extends Live {
   handles(name) {
     return typeof name === "string" && /^[a-z][a-z0-9_]{1,39}$/.test(name);
   }
+  async ask(text) {
+    this.relooks = 0;
+    return super.ask(text);
+  }
   async perform(call, g) {
-    if (call.name === "desktop") return super.perform(call, g);
+    if (call.name === "desktop") {
+      try {
+        return await super.perform(call, g);
+      } catch (error) {
+        if (
+          !RELOOK.test(String(error?.message)) ||
+          (this.relooks || 0) >= RELOOKS ||
+          this.closed ||
+          g !== this.generation
+        )
+          throw error;
+        this.relooks = (this.relooks || 0) + 1;
+        this.send("conversation.item.create", {
+          item: {
+            type: "function_call_output",
+            call_id: call.call_id,
+            output:
+              "Not done: the screen changed before that step (it was still loading or moving). Look at the new screenshot and decide again.",
+          },
+        });
+        return;
+      }
+    }
     if (
       typeof call.call_id !== "string" ||
       !call.call_id ||
@@ -302,6 +333,7 @@ class BobLive extends Live {
         this.hush?.();
         break;
       case "input_audio_buffer.committed":
+        this.relooks = 0;
         if (this.speaking === this.generation && (await this.instant())) return;
         break;
       case "response.done":
