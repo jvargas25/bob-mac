@@ -1462,17 +1462,21 @@ async function keyboardTarget(signal) {
 // live video of the screen to watch.
 let didLast = null;
 let didAt = 0;
-async function calmed(step = didLast, first) {
-  if (!step || compositor) return;
+async function calmed(step, first) {
+  if (compositor) return;
+  // Nothing done yet: only whether the screen is at rest.
+  step ||= didLast || { action: "move" };
   const r = await media("calm", {
     first: first ?? patience(step.action, step.text),
     ago: performance.now() - didAt,
-    max: step.action === "wait" ? 3000 : 1800,
+    // A film never goes quiet; once is enough to find that out.
+    max: guard.restless ? 700 : step.action === "wait" ? 3000 : 1800,
     // The place he clicked lights up at once; that isn't the answer yet.
     y: step.action.includes("click") ? step.y : undefined,
   });
   guard.cached = null;
   if (r?.changed) guard.progressed();
+  if (r?.still === false) guard.restless = true;
   return r;
 }
 async function execute(steps, localOnly, resolveStep, careful = false) {

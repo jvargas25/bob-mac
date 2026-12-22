@@ -665,12 +665,31 @@ test("the page turned while he was choosing: he looks again, but a film doesn't 
   await typed.before({ action: "press", text: "enter" }, noop, {
     page: "skip",
   });
-  await guard.observe("p0");
-  await assert.rejects(guard.before(click, noop, { page: "check" }), /changed/);
-  await guard.observe("p1b");
+  // A page that keeps loading is looked at twice more at most.
+  for (const n of [0, 1]) {
+    await guard.observe(`p${n}`);
+    await assert.rejects(
+      guard.before(click, noop, { page: "check" }),
+      /changed/,
+    );
+  }
+  await guard.observe("p2");
   await guard.before(click, noop, { page: "check" });
-  await guard.observe("p2b");
-  await guard.before(click, noop, { page: "check" });
+  // A film: keys and clicks go on at once.
+  const film = setup({
+    ...quick,
+    ...same,
+    snapshot: () => view(),
+    screen: ["f1", "f2", "f3"],
+  }).guard;
+  await film.observe("f0");
+  film.restless = true;
+  const space = { action: "press", text: "space" };
+  await film.before(space, noop, { page: "check" });
+  await film.before(click, noop, { page: "check" });
+  assert.equal(await film.stillThere(click), true);
+  film.reset();
+  assert.equal(film.restless, false, "only for this command");
   assert.deepEqual(events, []);
 });
 test("a tick the pointer half covers is a change", async () => {

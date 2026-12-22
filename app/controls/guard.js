@@ -106,7 +106,8 @@ class Guard {
     if (!keepAccess) this.access.close();
     this.observation = this.retry = this.cached = this.attempt = null;
     this.chosen = this.into = this.hover = null;
-    this.turned = this.restless = false;
+    this.turns = 0;
+    this.restless = false;
     this.unverified = false;
     this.unverifiedClick = false;
     // Words typed for one request must never appear in a question about another.
@@ -233,9 +234,15 @@ class Guard {
       this.patchMatches(chosen.frame, now, step, {
         pointers: this.pointers(chosen.at),
         shapes: again ? "again" : "close",
-      }) &&
-      (this.restless || !this.samePage || this.samePage(chosen.frame, now))
+      }) && !this.turnedOver(chosen.frame, now)
     );
+  }
+  // The page is another one than in the picture he chose from: he looks again. Not on a screen that never rests, a film
+  // playing (app/main.js calmed says so), and never more than twice in a row.
+  turnedOver(frame, now) {
+    if (!this.samePage || this.restless) return false;
+    this.turns = this.samePage(frame, now) ? 0 : this.turns + 1;
+    return this.turns > 0 && this.turns < 3;
   }
   // It took longer than after() waits, but the screen did change: what was done worked.
   progressed() {
@@ -315,17 +322,11 @@ class Guard {
       const same = { pointers: this.pointers(at), shapes: !asked };
       const ok =
         !click && !asked && page && this.samePage
-          ? this.samePage(frame, now)
+          ? !this.turnedOver(frame, now)
           : this.patchMatches(frame, now, step, same);
       if (!ok) stale();
-      // The button looks the same, but the page around it is another one: the list was sorted, the results came in. He
-      // chose from the old page. A page that never rests (a video) is let through from the second time on.
-      if (click && page === "check" && !asked && !this.restless) {
-        const turned = !!this.samePage && !this.samePage(frame, now);
-        this.restless = turned && this.turned;
-        this.turned = turned;
-        if (turned && !this.restless) stale();
-      }
+      // The button looks the same, but the page around it is another one: the list was sorted, the results came in.
+      if (click && page && !asked && this.turnedOver(frame, now)) stale();
     }
     await check();
     if (!item) return { frame, at };
