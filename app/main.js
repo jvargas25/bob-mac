@@ -77,7 +77,7 @@ const {
   liveModels,
   slots,
 } = require("./providers");
-const { setOption } = require("./options");
+const { setOption, useBob } = require("./options");
 const { checkKey, inspectServer } = require("./connections");
 const { trouble, unanswered, unsure } = require("./trouble");
 const { serviceName, isLive } = require("./ai");
@@ -725,7 +725,9 @@ function settings() {
     quickTurns: !!config.quickTurns,
     astra: config.astra === true,
     astraWheel: config.astraWheel !== false,
-    duo: duo(),
+    duo: duo() && connection === "bob",
+    // This Mac is Bob's, whichever AI is chosen now.
+    paired: !!bobBuild || !!config.bobSecret,
     // Astra at the wheel hears him through this Mac's speech recognizer.
     localWhisper: localWhisper(),
     packagedVoice: !!whisper,
@@ -867,6 +869,17 @@ handle("shortcut", async (action, value) => {
 });
 // Connect only after the service accepted the key. Until then, the AI that
 // worked before stays in place.
+// Back to Bob from any other AI; pairs first when this Mac isn't yet.
+handle("useBob", () => {
+  if (!config.bobSecret) {
+    pairBob();
+    return settings();
+  }
+  stop();
+  write(useBob(config));
+  refreshSettings();
+  return settings();
+});
 handle("connect", async (choice) => {
   const { connection, model, key = "", address } = choice || {};
   if (typeof key !== "string" || typeof model !== "string")

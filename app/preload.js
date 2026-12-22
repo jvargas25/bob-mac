@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("sky", {
       [
         "voice",
         "offer",
+        "useBob",
         "settings",
         "set",
         "connect",

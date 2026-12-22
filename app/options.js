@@ -31,9 +31,37 @@ const options = {
   setupStep: (value) =>
     typeof value === "string" && /^[a-z]{1,20}$/.test(value),
 };
+// The quick engine is Bob's: turning it on makes Bob the AI, and turning it off goes back to the one there was.
+// (12/21, Jon: "voice doesnt have the new option". His app was on ChatGPT, which hid it, with no way back to Bob.)
+function quickEngine(config, on) {
+  const { duoBefore, ...rest } = config;
+  if (on)
+    return config.provider === "bob"
+      ? { ...config, duo: true }
+      : {
+          ...useBob(rest),
+          duo: true,
+          duoBefore: config.provider || "",
+        };
+  const next = { ...rest, duo: false };
+  if (duoBefore === undefined || config.provider !== "bob") return next;
+  if (duoBefore) next.provider = duoBefore;
+  else delete next.provider;
+  return next;
+}
+// Bob as the AI, on a Mac that's paired with the dashboard.
+function useBob(config) {
+  if (!config.bobSecret) throw Error("Pair Bob with your dashboard first.");
+  return {
+    ...config,
+    provider: "bob",
+    models: { ...config.models, bob: "bob" },
+  };
+}
 function setOption(config, name, value) {
   if (!Object.hasOwn(options, name) || !options[name](value))
     throw Error("That setting couldn’t be changed.");
+  if (name === "duo") return quickEngine(config, value);
   return { ...config, [name]: value };
 }
-module.exports = { setOption };
+module.exports = { setOption, useBob };

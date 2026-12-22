@@ -53,7 +53,9 @@ test run of the whole app, refused actions went from 7 of 36 to 1 of 36.
 
 ## New engine (test)
 
-Off unless Jon turns on **New engine (test)** in Preferences → Voice; off, Bob is exactly as above. Jon, 12/21, on
+Off unless Jon turns on **New engine (test)** in Preferences → Voice. The switch shows on any paired Mac, whichever AI
+is chosen: turning it on makes Bob the AI, turning it off goes back to the one there was. (Preferences → Your AI →
+Switch → **Bob** also brings him back.) Off, Bob is exactly as above. Jon, 12/21, on
 beating OpenAI's Skydive: "Build and race it." Two models work at once, both through the dashboard, which keeps the
 OpenAI key:
 

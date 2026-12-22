@@ -289,6 +289,16 @@ const pages = {
   switch() {
     const setup = (step) => () => sky.invoke("openSetup", step).catch(fail);
     return [
+      prefs.paired &&
+        prefs.provider !== "bob" &&
+        opens(
+          "Bob",
+          tr("With your notes, your phone and his own voice"),
+          quietly(async () => {
+            applyPrefs(await sky.invoke("useBob"));
+            go("main");
+          }),
+        ),
       opens("ChatGPT", tr("Uses the plan you already have"), setup("chatgpt")),
       opens(
         tr("On {computer}", { computer: here() }),
@@ -329,13 +339,14 @@ const pages = {
           attempt((on) => set("autoListen", on)),
         ),
       // Bob's quick engine, being raced against today's (Jon, 12/21: "Build and race it").
-      prefs.provider === "bob" &&
+      // Shown whichever AI is chosen: turning it on makes Bob the AI.
+      (prefs.provider === "bob" || prefs.paired) &&
         toggles(
           tr("New engine (test)"),
           tr(
             prefs.duo
               ? "Press your shortcut and talk. Bob watches your screen live while a fast model does the clicking. Your voice and screen go to OpenAI while he listens, about $4 an hour on your API account. He stops after a quiet minute."
-              : "Off: Bob works as he does today.",
+              : "Off: everything works as it did before.",
           ),
           prefs.duo,
           attempt((on) => set("duo", on)),
