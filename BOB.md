@@ -67,6 +67,8 @@ OpenAI key:
   full-sharpness crop. With Astra connected, `ask_astra` hands over the hard jobs.
 - **The shortcut starts him listening** without bringing the bar to the front, and pressed again stops him. What Jon says while it connects is kept and sent a
   little fast until it's caught up.
+- GPT-Live sometimes hands over before Jon has finished. A first step that comes back while he's still talking waits
+  for the rest of his words (twice at most, so a long explanation doesn't hold Bob up).
 - What Jon adds while Bob works goes with the next picture. "Stop", "wait" or "never mind" stops at once, as does taking
   the mouse. Instant commands ("scroll down") still need no model.
 - **When it isn't watching:** before the conversation starts, during a question on screen (the microphone is muted

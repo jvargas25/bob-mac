@@ -125,6 +125,11 @@ const FIRST_WORDS = 1500;
 // Nothing said and nothing to do for this long: Bob stops listening and watching.
 const QUIET_FOR = 60_000;
 
+// Handed over before he'd finished: a first step waits for the rest of his words, at most this many times, so a long
+// explanation doesn't keep Bob from starting.
+const HOLDS = 2;
+const spoken = (text) => /[\p{L}\p{N}]/u.test(text);
+
 const image = (url) => ({ type: "input_image", image_url: url });
 const words = (text) => ({ type: "input_text", text });
 
@@ -268,7 +273,7 @@ class BobDuo {
   fresh() {
     const out = [];
     for (const line of this.lines) {
-      line.now = line.who === "him" && line.seen < line.text.length;
+      line.now = line.who === "him" && spoken(line.text.slice(line.seen));
       if (!line.now) continue;
       out.push(line.text.slice(line.seen).trim());
       line.seen = line.text.length;
@@ -277,7 +282,7 @@ class BobDuo {
   }
   unheard() {
     return this.lines.some(
-      (l) => l.who === "him" && l.text.slice(l.seen).trim(),
+      (l) => l.who === "him" && spoken(l.text.slice(l.seen)),
     );
   }
 
@@ -468,7 +473,7 @@ class BobDuo {
       }
       if (!turn.calls.length) {
         // He added something while this was being finished: carry on with it.
-        const more = task.again && this.fresh();
+        const more = this.fresh();
         if (!more || ONLY_STOP.test(more)) return turn.text;
         task.again = false;
         input = [
@@ -489,7 +494,8 @@ class BobDuo {
         done.push(
           `${call.name} ${call.args} → ${String(call.output).slice(0, 200)}`,
         );
-        if (call.finish) return call.finish;
+        // Finished, unless he's added something since.
+        if (call.finish && (call.last || !this.unheard())) return call.finish;
         if (call.look) looked = true;
         input.push({
           type: "function_call_output",
@@ -563,6 +569,13 @@ class BobDuo {
       call.output = "Those arguments weren't readable. Try again.";
       return;
     }
+    if (!task.actedAt && (task.held || 0) < HOLDS && this.unheard()) {
+      task.held = (task.held || 0) + 1;
+      call.look = true;
+      call.output =
+        "Not done yet: he was still talking. Read what he added, then act on all of it.";
+      return;
+    }
     if (!task.actedAt) {
       task.actedAt = this.now();
       this.log(`first act ${task.actedAt - task.at} ms, ${call.name}`);
@@ -601,6 +614,7 @@ class BobDuo {
     if (call.name === stopTool.name) {
       call.output = "Stopped listening.";
       call.finish = "NOTHING";
+      call.last = true;
       // Long enough for a goodbye.
       setTimeout(() => !this.closed && this.standBy?.(), 2500);
       return;

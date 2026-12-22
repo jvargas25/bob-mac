@@ -516,3 +516,76 @@ test("a goodbye ends the listening after a moment, unless he goes on", async (t)
 test("the note to the hands fits what the dashboard takes", () => {
   assert.ok(NOTE.length < 5500, String(NOTE.length));
 });
+
+test("handed over mid-sentence: the first step waits for the rest of his words, then acts once", async () => {
+  const partial = (onLine) => {
+    // The answer to half a sentence arrives together with the other half.
+    say(" about Denver .");
+    onLine({
+      type: "call",
+      call_id: "c1",
+      name: "desktop",
+      arguments: click({ finish: "Opened it." }),
+    });
+    onLine({ type: "done", id: "resp_half", text: "" });
+  };
+  const { bot, out, event, say, hand } = setup([
+    partial,
+    { calls: [["desktop", click({ finish: "The Denver one is open." })]] },
+  ]);
+  event("session.started");
+  say("Open the email");
+  hand();
+  await until(() => out.done.length);
+  assert.equal(out.acts.length, 1, "nothing clicked on half a sentence");
+  assert.match(out.steps[1].input[0].output, /still talking/);
+  assert.match(text(out.steps[1]), /still talking: about Denver/);
+  assert.deepEqual(out.done, ["The Denver one is open."]);
+  bot.close();
+});
+
+test("a question about half a sentence isn't asked once the rest arrives; a trailing period changes nothing", async () => {
+  const { bot, out, event, say, hand } = setup([
+    (onLine) => {
+      say(" about Denver");
+      onLine({ type: "done", id: "resp_q", text: "Which email?" });
+    },
+    (onLine) => {
+      say(" .");
+      onLine({ type: "done", id: "resp_a", text: "It's open." });
+    },
+  ]);
+  event("session.started");
+  say("Open the email");
+  hand();
+  await until(() => out.done.length);
+  assert.deepEqual(out.done, ["It's open."]);
+  assert.equal(out.steps.length, 2);
+  bot.close();
+});
+
+test("someone who keeps talking doesn't keep Bob from starting", async () => {
+  const more = (n) => (onLine) => {
+    say(` and then number ${n}`);
+    onLine({
+      type: "call",
+      call_id: `c${n}`,
+      name: "desktop",
+      arguments: click(),
+    });
+    onLine({ type: "done", id: `resp_m${n}`, text: "" });
+  };
+  const { bot, out, event, say, hand } = setup([
+    more(1),
+    more(2),
+    more(3),
+    { text: "Done." },
+  ]);
+  event("session.started");
+  say("Do number zero");
+  hand();
+  await until(() => out.done.length);
+  assert.equal(out.acts.length, 1, "held twice, then started");
+  assert.match(text(out.steps[3]), /number 3/);
+  bot.close();
+});
