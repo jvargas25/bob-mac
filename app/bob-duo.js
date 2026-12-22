@@ -8,6 +8,7 @@ const { tool: desktop, validate } = require("./commands");
 const { SPEED } = require("./astra");
 const { openTool, filesTool, runMac, MAC_TOOLS } = require("./mac-actions");
 const { DESKTOP_NOTE, QUICK_NOTE } = require("./bob-live");
+const { MacFiles, filesTool: fileTool } = require("./mac-files");
 
 const delay = (ms, signal) =>
   new Promise((resolve) => {
@@ -61,7 +62,7 @@ const astraTool = {
   type: "function",
   name: "ask_astra",
   description:
-    "Hand a long or hard screen job to a smarter, slower worker on this same screen: many steps with decisions along the way, or something that failed twice. Not for anything you can do in a few steps.",
+    "Hand a screen job to a slower worker on this same screen. Only when he asks for Astra, or when you've really tried and can't get past something. It takes half a minute or more.",
   parameters: {
     type: "object",
     required: ["task"],
@@ -77,10 +78,13 @@ const NOTE = [
   QUICK_NOTE,
   DESKTOP_NOTE,
   SPEED,
-  "Most requests are one or two steps: do them in one desktop call with finish set. Another look costs him a second.",
+  "Most requests are one or two steps: do them in one desktop call with finish set. Another look costs him a second. In a longer job, finish belongs only on the very last part.",
+  "Files: use files, not clicks in Finder. After a click that downloads something, call files wait_download to know it arrived and what it's called, then move or open that name.",
+  "Only you can reach this Mac's screen and files: never hand those to work_on or another tool. If you can't do it here, say so plainly.",
+  "If the pointer or keyboard was his for a moment, look at what's there now and carry on with the job.",
   "Opening or finding something tells you what happened, without a new picture. To go on from there, look first with a desktop wait step.",
 ].join("\n");
-const MAC = [duoDesktop, lookTool, openTool, filesTool, stopTool];
+const MAC = [duoDesktop, lookTool, openTool, filesTool, fileTool, stopTool];
 
 // What the bar says while a tool runs.
 const DOING = {
@@ -90,6 +94,7 @@ const DOING = {
   phone: "On your phone…",
   open_on_mac: "Opening…",
   find_files: "Finding your files…",
+  files: "On your files…",
   look_closer: "Looking…",
   ask_astra: "Astra is on it…",
 };
@@ -113,11 +118,21 @@ const BYE_AFTER = 3500;
 // Opensky never acts on a target that changed since the picture. That ends the step, not the task: he looks again.
 const RELOOK = /^Paused · (?:The target changed|Waiting for a new screen)/;
 const UNSURE = /No visible change/;
+// He used the mouse himself. Bob yields, waits until it's still, looks again and goes on, this many times a job. (12/21:
+// a nudge of the mouse while Bob was thinking ended the whole job.)
+const HANDS_ON = /^Paused · You took control/;
+const TAKEOVERS = 4;
+const STILL = 900;
+const STILL_MAX = 12_000;
 
 const MAX_STEPS = 40;
-// Terra remembers the conversation's earlier tasks for this long, then starts from the talk alone.
+// Terra remembers earlier tasks, pictures and all, for a few steps; every one makes the next answer slower (0.5 s at the
+// start, 1.1 s after 25). Then it starts afresh with the talk and a list of what was done.
 const FRESH_FOR = 5 * 60_000;
-const FRESH_STEPS = 60;
+const FRESH_STEPS = 8;
+const LONG_JOB = 14;
+// The names and places of the controls help it click the right one, if they're there in time.
+const NAMES_WAIT = 220;
 // The words can trail the hand-over by a moment: wait for a short gap in them, but never long.
 const SETTLE_GAP = 120;
 const SETTLE_MAX = 350;
@@ -129,6 +144,16 @@ const QUIET_FOR = 60_000;
 // explanation doesn't keep Bob from starting.
 const HOLDS = 2;
 const spoken = (text) => /[\p{L}\p{N}]/u.test(text);
+
+const runFile = (file, args) =>
+  new Promise((resolve, reject) =>
+    require("node:child_process").execFile(
+      file,
+      args,
+      { timeout: 10_000 },
+      (error, stdout) => (error ? reject(error) : resolve(String(stdout))),
+    ),
+  );
 
 const image = (url) => ({ type: "input_image", image_url: url });
 const words = (text) => ({ type: "input_text", text });
@@ -148,6 +173,17 @@ class BobDuo {
     this.mine = new Set();
     this.waiting = [];
     this.news = [];
+    // What was done so far, for a fresh start: [{said, result}].
+    this.past = [];
+    this.handsOn = 0;
+    this.stillFor = callbacks.stillFor ?? STILL;
+    this.stillMax = callbacks.stillMax ?? STILL_MAX;
+    this.files =
+      callbacks.files ||
+      new MacFiles({
+        confirm: (what) => this.confirm?.(what) ?? false,
+        exec: (file, args) => runFile(file, args),
+      });
     this.counter = 0;
     this.user = "Jon";
     this.warm();
@@ -332,6 +368,7 @@ class BobDuo {
       if (signal.aborted) return;
       const said = this.fresh();
       if (!said || (!typed && ONLY_STOP.test(said))) return this.nothing(task);
+      task.said = said;
       result = (await this.instant(said, signal)) ?? null;
       if (signal.aborted) return;
       if (result === null) result = await this.work(task, said, look);
@@ -383,7 +420,10 @@ class BobDuo {
   async look() {
     const url = await this.frame();
     if (!url) throw Error("Cancelled");
-    const hint = this.observe ? await this.observe(url) : "";
+    const names = this.observe
+      ? Promise.resolve(this.observe(url)).catch(() => "")
+      : "";
+    const hint = await Promise.race([names, delay(NAMES_WAIT).then(() => "")]);
     return [...(hint ? [words(hint)] : []), image(url)];
   }
   // What the hands are told for a new task: the talk they haven't had yet (all of it when they start afresh), so
@@ -403,7 +443,14 @@ class BobDuo {
       .join("\n")
       .slice(-4000);
     const news = this.news.splice(0).join("\n");
+    const done = thread.id
+      ? ""
+      : this.past
+          .slice(-6)
+          .map((p) => `- “${p.said}” → ${p.result}`)
+          .join("\n");
     return [
+      done && `What you did for him before this:\n${done}`,
       past &&
         `${thread.id ? "Said since" : "The conversation so far"}:\n${past}`,
       news,
@@ -437,17 +484,33 @@ class BobDuo {
       },
     ];
     let lostOnce = false;
+    let since = 0;
     const done = [];
     for (let step = 1; step <= MAX_STEPS; step++) {
       if (signal.aborted) return "";
       this.arm();
+      if (step > 1) this.progress(task, step, done);
       const turn = await this.step(task, input);
       if (signal.aborted) return "";
-      if (turn.lost) {
-        // The model's memory of this task is gone (the connection or the dashboard restarted): tell it again, once.
-        if (lostOnce)
-          throw Error("Bob lost the connection to his hands. Try again.");
-        lostOnce = true;
+      const long = ++since >= LONG_JOB && turn.calls?.length;
+      if (long)
+        for (const call of turn.calls)
+          done.push(
+            `${call.name} ${call.args} → ${String(call.output).slice(0, 200)}`,
+          );
+      if (long && turn.calls.some((c) => c.finish) && !this.unheard())
+        return turn.calls.find((c) => c.finish).finish;
+      if (turn.lost || long) {
+        // The model's memory of this task is gone (the connection or the dashboard restarted): tell it again, once. Or
+        // it has grown long enough to slow it down: the same, on purpose.
+        if (turn.lost) {
+          if (lostOnce)
+            throw Error("Bob lost the connection to his hands. Try again.");
+          lostOnce = true;
+        }
+        since = 0;
+        const add = this.fresh();
+        if (add) task.said = said = `${said} ${add}`;
         this.forget();
         if (turn.lost === "restart") await this.warm();
         input = [
@@ -459,7 +522,7 @@ class BobDuo {
                 [
                   this.brief(said),
                   done.length
-                    ? `You already did this, don't repeat it:\n${done.slice(-12).join("\n")}`
+                    ? `You're in the middle of this. You already did, in order (don't repeat what worked):\n${done.slice(-16).join("\n")}\nCarry on from what the screen shows now.`
                     : "",
                 ]
                   .filter(Boolean)
@@ -586,7 +649,19 @@ class BobDuo {
           DOING[call.name] ??
           "Working…",
       );
-    if (call.name === duoDesktop.name) return this.drive(task, call, args);
+    if (call.name === duoDesktop.name) {
+      if (!(await this.stillness(signal))) {
+        if (signal.aborted) return;
+        throw Error("Paused · You’re using the mouse");
+      }
+      // The guard compares the screen with the picture it chose from, so his own clicking meanwhile is noticed.
+      return this.drive(task, call, args);
+    }
+    if (call.name === fileTool.name) {
+      call.output = await this.files.run(args || {}, signal);
+      // Finder may be showing it, but the answer says it all.
+      return;
+    }
     if (call.name === lookTool.name) {
       const [x, y] = [args.x, args.y].map((n) =>
         Math.max(0, Math.min(960, Number(n) || 0)),
@@ -620,7 +695,11 @@ class BobDuo {
       return;
     }
     if (Object.hasOwn(MAC_TOOLS, call.name)) {
-      call.output = await (this.macAction || runMac)(call.name, args || {});
+      // What went wrong goes back to the hands, who can go another way; it isn't the end of the job.
+      call.output = await (this.macAction || runMac)(
+        call.name,
+        args || {},
+      ).catch((error) => `That didn’t work: ${error.message}`);
       return;
     }
     const id = `duo:${++this.counter}:${call.id}`;
@@ -656,10 +735,52 @@ class BobDuo {
         call.finish = args.finish.trim();
     } catch (error) {
       if (task.controller.signal.aborted) return;
+      if (HANDS_ON.test(error.message)) {
+        this.handsOn = this.now();
+        if (!(await this.stillness(task.controller.signal))) throw error;
+        if (this.yielded(task, call)) return;
+        throw error;
+      }
       if (!RELOOK.test(error.message) || ++task.relooks > 3) throw error;
       call.output =
         "The screen had changed, so the rest of those steps weren't done. Look at it again.";
     }
+  }
+
+  // ---------- his hands and Bob's ----------
+
+  // From the watch on the pointer while Bob thinks (app/main.js arm).
+  nudged() {
+    this.handsOn = this.now();
+  }
+  // True once he has left the mouse alone for a moment; false if he keeps using it.
+  async stillness(signal) {
+    const start = this.now();
+    while (!signal.aborted && this.now() - this.handsOn < this.stillFor) {
+      if (this.now() - start > this.stillMax) return false;
+      await delay(60, signal);
+    }
+    return !signal.aborted;
+  }
+  // Nothing more is done on the old picture. True while the job may go on.
+  yielded(task, call) {
+    task.takeovers = (task.takeovers || 0) + 1;
+    if (task.takeovers > TAKEOVERS) return false;
+    call.output =
+      "He used the mouse or keyboard himself just now, so the rest of those steps weren't done. Look at what's there now and carry on.";
+    return true;
+  }
+  // Quiet word to Bob's voice about where a longer job is, so it can answer “how's it going?”.
+  progress(task, step, done) {
+    if (step < 3 || step % 2 === 0) return;
+    this.send("session.thinking.append", {
+      delegation_id: this.delegation ?? null,
+      content:
+        `Still working on it, step ${step}; not finished. Last: ${done.at(-1) || ""}`.slice(
+          0,
+          400,
+        ),
+    });
   }
 
   // ---------- how a task ends ----------
@@ -668,9 +789,18 @@ class BobDuo {
   report(task, text) {
     const result = String(text || "").trim();
     this.log(`task ${this.now() - task.at} ms`);
+    this.remember(task, result);
     if (!result || /^nothing\W*$/i.test(result)) return this.nothing(task);
     this.tell(result);
     this.done(result);
+  }
+  remember(task, result) {
+    if (!task.said) return;
+    this.past.push({
+      said: task.said.slice(0, 300),
+      result: String(result || "done").slice(0, 300),
+    });
+    if (this.past.length > 12) this.past.shift();
   }
   tell(text, delegation = this.delegation) {
     if (this.live)
@@ -687,6 +817,7 @@ class BobDuo {
     const message = String(error.message || "Something went wrong.");
     this.log(`task stopped: ${message.slice(0, 120)}`);
     const plain = message.replace(/^[^·]*· /, "");
+    this.remember(task, `not finished: ${plain}`);
     // In a conversation he can say what to do instead.
     this.tell(`You couldn't finish: ${plain}`);
     if (this.paused) this.paused(message);
@@ -708,6 +839,7 @@ class BobDuo {
     const { task } = this;
     if (!task) return false;
     this.task = null;
+    this.remember(task, "stopped partway, because he said so");
     task.controller.abort();
     this.cancel();
     return true;

@@ -1271,7 +1271,7 @@ function disarm() {
 }
 function arm() {
   disarm();
-  const moved = watchMovement(config.pointerMode);
+  let moved = watchMovement(config.pointerMode);
   let reading = false;
   const id = (monitor = setInterval(
     async () => {
@@ -1289,6 +1289,12 @@ function arm() {
       if (id !== monitor) return;
       if (bar.isDestroyed()) return disarm();
       if (moved(current) || driver.typing() || bar.isFocused()) {
+        // The quick engine yields to him and goes on afterwards. The bar in front means he has something to say.
+        if (live?.nudged && !bar.isFocused()) {
+          live.nudged();
+          moved = watchMovement(config.pointerMode);
+          return;
+        }
         live?.interrupt();
         finish(tr("Paused. You took over."), "paused");
       }
@@ -1811,6 +1817,18 @@ function connect() {
       ? {
           peer: (message) => ui("peer", message),
           closer: (area) => media("closer", area),
+          // Moving or renaming a file: the same question as any other move, with the same ways to answer it.
+          confirm: async (what) =>
+            guard.reviewMode() === "never" ||
+            guard.approve({
+              step: { action: "files", text: what },
+              kind: "move",
+              signal: guard.signal,
+              frame: "",
+              app: null,
+              words: "",
+              hand: false,
+            }),
           idle: () => {
             guard.reset(numbers.active);
             visibility?.restore();
@@ -1843,7 +1861,11 @@ function connect() {
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
     },
     observe: (frame, share = true) =>
-      guard.observe(frame, share && config.shareControls === true),
+      // The quick engine sees his screen live anyway, so it gets the names on the buttons too.
+      guard.observe(
+        frame,
+        share && (config.shareControls === true || (mode === "bob" && duo())),
+      ),
     point: (text) => guard.point(text, config.language),
     partial: (text) => ui("partial", text),
     numbers: (text) => {

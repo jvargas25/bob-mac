@@ -120,6 +120,7 @@ test("he asks, the hands click, and Bob tells him: words and a picture up, the r
     "look_closer",
     "open_on_mac",
     "find_files",
+    "files",
     "stop_listening",
   ]);
   event("session.started");
@@ -329,10 +330,7 @@ test("the dashboard forgot the task: told again once, with what's already done",
   await until(() => out.done.length);
   assert.equal(out.starts, 2, "the hands were started again");
   assert.equal(out.steps[2].previous, null);
-  assert.match(
-    text(out.steps[2]),
-    /already did this, don't repeat it:\nopen_on_mac/,
-  );
+  assert.match(text(out.steps[2]), /don't repeat what worked\):\nopen_on_mac/);
   assert.equal(
     out.steps[1].input.length,
     1,
@@ -352,25 +350,141 @@ test("the dashboard forgot the task: told again once, with what's already done",
   twice.bot.close();
 });
 
-test("a screen that changed under him is looked at again; taking the mouse ends the task, not the talk", async () => {
-  let tries = 0;
-  const { bot, out, event, say, hand } = setup([
-    { calls: [["desktop", click()]] },
-    { calls: [["desktop", click()]] },
-    { text: "Done." },
-  ]);
-  bot.act = async () => {
-    if (!tries++) throw Error("Paused · The target changed. Ask again.");
-    throw Error("Paused · You took control");
+test("a changed screen or his own hand on the mouse: Bob looks again and goes on", async () => {
+  const errors = [
+    "Paused · The target changed. Ask again.",
+    "Paused · You took control",
+  ];
+  const { bot, out, event, say, hand } = setup(
+    [
+      { calls: [["desktop", click()]] },
+      { calls: [["desktop", click()]] },
+      { calls: [["desktop", click()]] },
+      { text: "It's open." },
+    ],
+    { stillFor: 40 },
+  );
+  bot.act = async (steps) => {
+    out.acts.push([steps]);
+    const error = errors.shift();
+    if (error) throw Error(error);
+    return "The screen changed.";
   };
   event("session.started");
   say("Click it");
   hand();
-  await until(() => out.paused.length);
+  await until(() => out.done.length);
   assert.match(out.steps[1].input[0].output, /Look at it again/);
-  assert.deepEqual(out.paused, ["Paused · You took control"]);
-  assert.deepEqual(out.errors, []);
-  assert.ok(!bot.closed, "he can say what to do instead");
+  assert.match(out.steps[2].input[0].output, /used the mouse.*carry on/);
+  assert.deepEqual(out.done, ["It's open."]);
+  assert.deepEqual(out.paused, []);
+  bot.close();
+});
+
+test("he keeps using the mouse: Bob waits, then stops the job, not the talk", async () => {
+  const { bot, out, event, say, hand } = setup(
+    [{ calls: [["desktop", click()]] }, { text: "Going on." }],
+    { stillFor: 40, stillMax: 120 },
+  );
+  event("session.started");
+  say("Click it");
+  const busy = setInterval(() => bot.nudged(), 10);
+  hand();
+  await until(() => out.paused.length);
+  clearInterval(busy);
+  assert.equal(out.acts.length, 0, "nothing clicked under his hand");
+  assert.match(out.paused[0], /using the mouse/);
+  assert.ok(!bot.closed);
+  // A nudge while Bob was thinking is nothing: he waits a moment and clicks.
+  bot.nudged();
+  say(" Go on");
+  hand("d2");
+  await until(() => out.done.length);
+  assert.match(text(out.steps.at(-1)), /Said since|just now: Go on/);
+  bot.close();
+});
+
+test("a file job uses the file tool, and a tool that fails isn't the end of it", async () => {
+  const ran = [];
+  const { bot, out, event, say, hand } = setup(
+    [
+      { calls: [["find_files", { name: "invoice" }]] },
+      { calls: [["files", { action: "wait_download" }]] },
+      {
+        calls: [
+          ["files", { action: "move", file: "Invoice.pdf", to: "Documents" }],
+        ],
+      },
+      { text: "It's in Documents." },
+    ],
+    {
+      macAction: async () => {
+        throw Error("Command failed: mdfind");
+      },
+      files: { run: async (args) => (ran.push(args), `ok ${args.action}`) },
+    },
+  );
+  event("session.started");
+  say("Download the PDF, then move it to Documents");
+  hand();
+  await until(() => out.done.length);
+  assert.match(
+    out.steps[1].input[0].output,
+    /That didn’t work: Command failed/,
+  );
+  assert.deepEqual(
+    ran.map((a) => a.action),
+    ["wait_download", "move"],
+  );
+  assert.equal(out.steps[3].input[0].output, "ok move");
+  assert.deepEqual(out.done, ["It's in Documents."]);
+  assert.match(out.note, /never hand those to work_on/);
+  bot.close();
+});
+
+test("a long job starts afresh on the way, with what's done; so does a new one after a few", async () => {
+  const many = Array.from({ length: 17 }, () => ({
+    calls: [["desktop", click()]],
+  }));
+  const { bot, out, event, say, hand } = setup([
+    ...many,
+    { text: "All done." },
+    { text: "Yes." },
+  ]);
+  event("session.started");
+  say("Do a long thing");
+  hand();
+  await until(() => out.done.length);
+  const fresh = out.steps.findIndex((s, i) => i > 0 && s.previous === null);
+  assert.equal(fresh, 14);
+  assert.match(
+    text(out.steps[fresh]),
+    /in the middle of this[\s\S]*desktop[\s\S]*just now: |just now: Do a long thing[\s\S]*in the middle of this/,
+  );
+  assert.equal(
+    out.steps[fresh].input.length,
+    1,
+    "nothing owed to a thread that's gone",
+  );
+  assert.ok(
+    said(out, "thinking.append").some((m) =>
+      /Still working on it, step 5/.test(m.content),
+    ),
+  );
+  // Few enough steps since: the next task keeps the thread; after more it wouldn't.
+  say(" Did it work?");
+  hand("d2");
+  await until(() => out.done.length === 2);
+  assert.ok(out.steps.at(-1).previous);
+  bot.thread.steps = 50;
+  say(" And now?");
+  hand("d3");
+  await until(() => out.done.length === 3);
+  assert.equal(out.steps.at(-1).previous, null);
+  assert.match(
+    text(out.steps.at(-1)),
+    /What you did for him before this:\n- “Do a long thing” → All done\./,
+  );
   bot.close();
 });
 

@@ -16,7 +16,10 @@
     "identity": null,
     "hardenedRuntime": false,
     "extendInfo": {
-      "NSMicrophoneUsageDescription": "Bob listens while you talk to him."
+      "NSMicrophoneUsageDescription": "Bob listens while you talk to him.",
+      "NSDownloadsFolderUsageDescription": "Bob finds and moves files here when you ask him to.",
+      "NSDocumentsFolderUsageDescription": "Bob finds and moves files here when you ask him to.",
+      "NSDesktopFolderUsageDescription": "Bob finds and moves files here when you ask him to."
     }
   }
 }

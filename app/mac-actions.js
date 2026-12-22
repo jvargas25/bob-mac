@@ -61,9 +61,9 @@ const filesTool = {
   },
 };
 
-const run = (file, args) =>
+const run = (file, args, timeout = 15000) =>
   new Promise((resolve, reject) =>
-    execFile(file, args, { timeout: 15000 }, (error, stdout, stderr) =>
+    execFile(file, args, { timeout }, (error, stdout, stderr) =>
       error
         ? reject(
             Error(

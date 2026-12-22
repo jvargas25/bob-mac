@@ -76,6 +76,8 @@ function question(
   // What the click, key or text does, in the plainest terms we have.
   const effect = () => {
     if (action === "type") return "“" + visible(step.text) + "”";
+    // A file and where it goes, straight from the disk (app/mac-files.js).
+    if (action === "files") return step.text;
     if (action === "press") return pressing();
     if (name) return clicking();
     return tr(
