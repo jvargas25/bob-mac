@@ -66,6 +66,7 @@ class Guard {
     delay = wait,
     reviewMode = () => "all",
     front = () => null,
+    pointer = () => null,
   }) {
     Object.assign(this, {
       access,
@@ -77,6 +78,7 @@ class Guard {
       delay,
       reviewMode,
       front,
+      pointer,
     });
     this.reset();
   }
@@ -185,13 +187,26 @@ class Guard {
   }
   // Start a read only for a command, never for idle live video. Without
   // permission to share labels, model inference starts without waiting for it.
+  // Every picture has the pointer drawn in. Where it was and where it is now don't count as changes, unless it hasn't
+  // moved (then both pictures show it alike).
+  pointers(was) {
+    const now = this.pointer();
+    if (!was || !now) return [];
+    return Math.abs(was.x - now.x) < 3 && Math.abs(was.y - now.y) < 3
+      ? []
+      : [was, now];
+  }
   async observe(frame, share = false) {
     if (!frame) {
       this.observation = null;
       this.access.close();
       return "";
     }
-    const current = (this.observation = { frame, map: this.map() });
+    const current = (this.observation = {
+      frame,
+      map: this.map(),
+      at: this.pointer(),
+    });
     if (!share) return "";
     const controls = await current.map;
     return this.observation === current ? hints(controls) : "";
@@ -222,15 +237,18 @@ class Guard {
     if (!click && !review) return {};
     await check();
     const frame = observation?.frame ?? (await this.read());
+    const at = observation?.at ?? this.pointer();
+    let asked = false;
     signal.throwIfAborted();
     if (!frame) stale();
     if (!observation && !this.observation)
-      this.observation = { frame, map: null };
+      this.observation = { frame, map: null, at };
     // A saved sequence can outlive the connection for which someone
     // reduced model prompts. Always review its sensitive steps.
     const app = review ? this.front() : null;
     const kind = review ? cost(step, { item, app }) : null;
     if (review && (requireReview || this.asks(step, item, kind))) {
+      asked = true;
       const typed = this.typed;
       const words = await this.written(app, item);
       signal.throwIfAborted();
@@ -260,10 +278,12 @@ class Guard {
     {
       const now = await this.read();
       signal.throwIfAborted();
-      if (!this.patchMatches(frame, now, step)) stale();
+      // A button that only changed color is still that button, except after a question: then it must look the same.
+      const same = { pointers: this.pointers(at), shapes: !asked };
+      if (!this.patchMatches(frame, now, step, same)) stale();
     }
     await check();
-    if (!item) return { frame };
+    if (!item) return { frame, at };
     if (centerButton(step, item)) {
       // Native activation can await a slow app. Preserve takeover while it runs.
       let paused;
@@ -294,15 +314,17 @@ class Guard {
         );
       return { pressed: true };
     }
-    return { frame, target: item.target };
+    return { frame, at, target: item.target };
   }
-  async recheck({ target, frame }, step) {
+  // The pointer is on it now, so it may have lit up.
+  async recheck({ target, frame, at }, step) {
     const { signal } = this;
     if (target && !(await this.access.run("matches", target))) stale();
     signal.throwIfAborted();
     const now = await this.read();
     signal.throwIfAborted();
-    if (!this.patchMatches(frame, now, step)) stale();
+    const same = { pointers: this.pointers(at), shapes: true };
+    if (!this.patchMatches(frame, now, step, same)) stale();
   }
   async after(step, more) {
     if (!mutates(step)) return "";
@@ -323,7 +345,10 @@ class Guard {
       Number.isFinite(step.y);
     const unchanged = (frame) =>
       frame === observation.frame ||
-      (local && this.patchMatches(observation.frame, frame, step));
+      (local &&
+        this.patchMatches(observation.frame, frame, step, {
+          pointers: this.pointers(observation.at),
+        }));
     let frame = await next();
     let same = unchanged(frame);
     if (same) {
@@ -337,7 +362,7 @@ class Guard {
     this.cached = { frame, at: performance.now() };
     // Another complete call can arrive in this same model response.
     // Keep its baseline, but never reuse the previous control identities.
-    this.observation = { frame, map: null };
+    this.observation = { frame, map: null, at: this.pointer() };
     return this.unverified
       ? (local ? uncertainClick : uncertain) +
           (more ? " Remaining actions were skipped." : "")

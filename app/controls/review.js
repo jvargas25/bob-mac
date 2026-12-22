@@ -7,6 +7,7 @@ const {
   nativeImage,
 } = require("electron");
 const { question } = require("./question");
+const { samePatch, sameShapes } = require("./patch");
 
 // Compare the same patch of the proposed and current view. This catches a
 // moving target even when the app offers no usable accessibility metadata.
@@ -28,13 +29,16 @@ function region(frame, step, marker) {
   if (marker) {
     marker.x = Math.min(width - 1, Math.round((step.x * width) / 1000)) - x;
     marker.y = Math.min(height - 1, Math.round((step.y * height) / 1000)) - y;
+    Object.assign(marker, { across: width, down: height });
   }
   return image.crop({ x, y, width: w, height: h });
 }
-function patchMatches(old, current, step) {
+// The pointer's places (0 to 1000 across the screen) in the pictures; shapes: a control that only changed color passes.
+function patchMatches(old, current, step, { pointers = [], shapes } = {}) {
   if (!old || !current) return false;
   if (old === current) return !nativeImage.createFromDataURL(old).isEmpty();
-  const a = region(old, step),
+  const at = {};
+  const a = region(old, step, at),
     b = region(current, step);
   const size = a.getSize(),
     other = b.getSize();
@@ -42,20 +46,17 @@ function patchMatches(old, current, step) {
   const first = a.toBitmap(),
     second = b.toBitmap();
   if (!first.length || first.length !== second.length) return false;
-  // Ignore small JPEG fluctuations and a blinking caret, not a new button.
-  let different = 0;
-  const limit = Math.min(320, Math.ceil((first.length / 4) * 0.003));
-  for (let i = 0; i < first.length; i += 4) {
-    if (
-      Math.abs(first[i] - second[i]) +
-        Math.abs(first[i + 1] - second[i + 1]) +
-        Math.abs(first[i + 2] - second[i + 2]) >
-        84 &&
-      ++different > limit
-    )
-      return false;
-  }
-  return true;
+  const click = Number.isFinite(at.x);
+  const spots = click
+    ? pointers.map((p) => ({
+        x: at.x + ((p.x - step.x) * at.across) / 1000,
+        y: at.y + ((p.y - step.y) * at.down) / 1000,
+      }))
+    : [];
+  return (
+    samePatch(first, second, size.width, spots) ||
+    (!!shapes && click && sameShapes(first, second, size.width, at, spots))
+  );
 }
 
 let pending,

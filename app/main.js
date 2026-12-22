@@ -323,6 +323,15 @@ const guard = new Guard({
   },
   showLabel: mark,
   read: () => media("frame"),
+  pointer: () => {
+    if (compositor) return null;
+    const p = screen.getCursorScreenPoint();
+    const b = primary().bounds;
+    return {
+      x: ((p.x - b.x) * 1000) / b.width,
+      y: ((p.y - b.y) * 1000) / b.height,
+    };
+  },
   front: frontApp,
   approve: async (proposal) => {
     let keyboard = false;
@@ -1099,6 +1108,15 @@ async function show() {
   if (waylandOnly && previous?.error) problem(previous.error.message);
   tellAboutUpdates();
   offerAstra();
+}
+// The quick engine starts from the shortcut without taking the front: his app stays where it is, so there's no focus
+// to give back before the first click. Clicking the bar still lets him type.
+function listenNow() {
+  if (!bar || bar.isDestroyed()) return;
+  if (visibility) visibility.parked = false;
+  previous = driver.active?.();
+  bar.showInactive();
+  ui("listen");
 }
 // The bar stays above other windows, so it would cover GNOME's dialog.
 async function share() {
@@ -2427,10 +2445,8 @@ else
       if (bar.isVisible() && (bar.isFocused() || (quick && voice))) {
         stop();
         bar.hide();
-      } else {
-        open();
-        if (quick && config.voice !== false && !busy) ui("listen");
-      }
+      } else if (quick && config.voice !== false && !busy) listenNow();
+      else open();
     };
     hotkey = new Hotkey(globalShortcut, toggle);
     // GNOME and the Wayland-only mode set their shortcut in the desktop.

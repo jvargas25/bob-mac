@@ -42,6 +42,15 @@ did, then Bob looks at the screen and tells Jon.
 - Talking (or typing) stops Bob and Astra together. If Astra fails, Bob hears why; a missing sign-in brings the
   offer back next time the bar opens.
 
+## "The target changed"
+
+Before and after moving onto a button, Opensky checks that it still looks as it did in the picture the model chose it
+from. The pointer is drawn into every picture, so its arrival could look like a new button, and many buttons light up
+under it: Bob stopped for that 4 times in one session on 12/17. `app/controls/patch.js` leaves out the pointer's old and
+new places and accepts a button that only changed color (same words and outline, same place). Another label, a moved
+button or something on top of it still stops him, and after a question on screen it must look exactly the same. In a
+test run of the whole app, refused actions went from 7 of 36 to 1 of 36.
+
 ## New engine (test)
 
 Off unless Jon turns on **New engine (test)** in Preferences → Voice; off, Bob is exactly as above. Jon, 12/21, on
@@ -56,7 +65,7 @@ OpenAI key:
   questions before anything that sends, buys, deletes or agrees, Esc to stop. A step runs as soon as it's complete; the
   last batch can end the task without another look when nothing's left to check. `look_closer` reads small text from a
   full-sharpness crop. With Astra connected, `ask_astra` hands over the hard jobs.
-- **The shortcut starts him listening**, and pressed again stops him. What Jon says while it connects is kept and sent a
+- **The shortcut starts him listening** without bringing the bar to the front, and pressed again stops him. What Jon says while it connects is kept and sent a
   little fast until it's caught up.
 - What Jon adds while Bob works goes with the next picture. "Stop", "wait" or "never mind" stops at once, as does taking
   the mouse. Instant commands ("scroll down") still need no model.
