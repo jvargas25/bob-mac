@@ -96,7 +96,7 @@ install() {
   local app dest
   app="$(built)"
   [ -d "$app" ] || { echo "There's no built Bob.app to put in place."; exit 1; }
-  dest=/Applications
+  dest="${BOB_APPLICATIONS:-/Applications}"
   [ -w "$dest" ] || { dest="$HOME/Applications"; mkdir -p "$dest"; }
   # Moving from an ad-hoc build to the certificate: what macOS granted the old build matches nothing now (it would
   # list Bob as allowed and still refuse him), so it's cleared once and macOS asks the new Bob afresh.
@@ -106,9 +106,14 @@ install() {
     done
     echo "Bob's old permissions were cleared: allow him once more when he asks, and that's the last time."
   fi
-  rm -rf "$dest/Bob.app"
-  ditto "$app" "$dest/Bob.app"
-  open "$dest/Bob.app"
+  # Copied next to the old one first, then swapped, so there's always a whole Bob to open.
+  rm -rf "$dest/.Bob-new.app" "$dest/.Bob-old.app"
+  ditto "$app" "$dest/.Bob-new.app"
+  [ ! -d "$dest/Bob.app" ] || mv "$dest/Bob.app" "$dest/.Bob-old.app"
+  mv "$dest/.Bob-new.app" "$dest/Bob.app"
+  rm -rf "$dest/.Bob-old.app"
+  # He quit Bob himself: the update goes in, Bob stays closed.
+  [ "${BOB_OPEN:-1}" = 0 ] || open "$dest/Bob.app"
   echo "Bob is in $dest. From now on, open him from there, the Dock or Spotlight. He updates himself."
 }
 

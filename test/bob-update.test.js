@@ -54,6 +54,10 @@ const noTimers = {
   clearTimeout: () => {},
   clearInterval: () => {},
 };
+async function settled(check) {
+  for (let i = 0; i < 100 && !check(); i++)
+    await new Promise((r) => setTimeout(r, 5));
+}
 function updater(git, extra = {}) {
   const out = { logs: [], failed: [], progress: [], launched: [], quit: 0 };
   const u = new BobUpdates({
@@ -71,7 +75,10 @@ function updater(git, extra = {}) {
     logFile: path.join(os.tmpdir(), "bob-update-test.log"),
     pid: 4242,
     run: git.run,
-    launch: (file, args) => out.launched.push([file, ...args]),
+    launch: (file, args, { env }) => {
+      out.launched.push([file, ...args]);
+      out.env = env;
+    },
     clock: noTimers,
     ...extra,
   });
@@ -148,6 +155,7 @@ test("new commits are pulled, built, and put in place when Bob is idle", async (
   assert.deepEqual(out.launched, []);
   idle = true;
   u.waitIdle();
+  await settled(() => out.quit);
   assert.deepEqual(out.launched, [
     ["/bin/bash", "scripts/bob-app.sh", "--install", "4242"],
   ]);
@@ -229,3 +237,87 @@ test("turned off, nothing is scheduled", () => {
   u.schedule(true);
   assert.deepEqual(scheduled, [2 * 60 * 1000, 30 * 60 * 1000]);
 });
+
+test("pressing the button puts a waiting update in at once; opening Bob alone doesn't", async () => {
+  const asks = [];
+  const { u, out } = updater(fake(), {
+    // Bob is open in front of him: only an update he asked for goes in.
+    idle: (asked) => (asks.push(asked), asked),
+  });
+  await u.check();
+  assert.equal(out.quit, 0);
+  assert.equal(await u.check(true), "ready");
+  await settled(() => out.quit);
+  assert.deepEqual(asks, [false, true]);
+  assert.equal(out.launched.length, 1);
+  assert.equal(out.env.BOB_OPEN, undefined, "and he opens again");
+  u.quitting();
+  assert.equal(out.launched.length, 1, "not twice when he then quits for it");
+});
+
+test("quitting Bob with an update waiting puts it in, and Bob stays closed", async () => {
+  const { u, out } = updater(fake(), { idle: () => false });
+  u.quitting();
+  assert.deepEqual(out.launched, [], "nothing waiting");
+  await u.check();
+  u.quitting();
+  assert.deepEqual(out.launched, [
+    ["/bin/bash", "scripts/bob-app.sh", "--install", "4242"],
+  ]);
+  assert.equal(out.env.BOB_OPEN, "0");
+  assert.equal(out.quit, 0);
+});
+
+test(
+  "the install step swaps in a whole new app, and opens it unless he quit",
+  { skip: process.platform === "win32" },
+  () => {
+    const { execFileSync } = require("node:child_process");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bob-install-"));
+    const make = (rel, text, mode) => {
+      const file = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, text, { mode });
+    };
+    make(
+      "src/scripts/bob-app.sh",
+      fs.readFileSync(path.join(__dirname, "../scripts/bob-app.sh")),
+    );
+    make("src/dist-bob/mac/Bob.app/version", "new");
+    make("home/Applications/Bob.app/version", "old");
+    make("home/Applications/Bob.app/left-over", "x");
+    // The Mac's own commands, for a test on any computer.
+    make("bin/ditto", '#!/bin/sh\ncp -R "$1" "$2"\n', 0o755);
+    make("bin/open", '#!/bin/sh\necho "$1" >> "$HOME/opened"\n', 0o755);
+    make("bin/codesign", "#!/bin/sh\necho Authority=Bob\n", 0o755);
+    const install = (env) =>
+      execFileSync(
+        "/bin/bash",
+        [path.join(dir, "src/scripts/bob-app.sh"), "--install", "99999999"],
+        {
+          env: {
+            ...process.env,
+            HOME: path.join(dir, "home"),
+            PATH: path.join(dir, "bin") + ":" + process.env.PATH,
+            BOB_APPLICATIONS: path.join(dir, "home/Applications"),
+            ...env,
+          },
+        },
+      );
+    install({ BOB_OPEN: "0" });
+    const place = path.join(dir, "home/Applications");
+    assert.equal(
+      fs.readFileSync(path.join(place, "Bob.app/version"), "utf8"),
+      "new",
+    );
+    assert.deepEqual(fs.readdirSync(place), ["Bob.app"], "nothing left over");
+    assert.ok(!fs.existsSync(path.join(place, "Bob.app/left-over")));
+    assert.ok(!fs.existsSync(path.join(dir, "home/opened")));
+    install({});
+    assert.match(
+      fs.readFileSync(path.join(dir, "home/opened"), "utf8"),
+      /Applications\/Bob\.app/,
+    );
+    fs.rmSync(dir, { recursive: true, force: true });
+  },
+);

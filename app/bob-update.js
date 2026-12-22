@@ -3,7 +3,9 @@
 // built from (Resources/bob-build.json, written by scripts/bob-app.sh). Every 30 minutes it fetches that branch. New
 // commits are pulled (fast-forward only, never over changes made in the folder), the new Bob.app is built in the
 // background by the same script and signed with the same certificate (so macOS keeps his permissions), and it goes
-// in the next time Bob is idle: Bob quits, the script puts the new app in place and opens it.
+// in the next time Bob is idle: Bob quits, the script puts the new app in place and opens it. Asked for in Preferences,
+// it goes in at once; and quitting Bob with one waiting puts it in place too (12/21, Jon: "the app won't update":
+// opening Bob to look for the update counted as using him, so it never went in).
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -137,8 +139,13 @@ class BobUpdates {
     this.progress(reason);
     return "skipped";
   }
-  async check() {
-    if (this.ready) return "ready";
+  // [asked]: he pressed the button, so an update that's ready goes in now.
+  async check(asked = false) {
+    this.asked = asked || this.asked;
+    if (this.ready) {
+      if (this.asked) this.waitIdle();
+      return "ready";
+    }
     if (this.working) return "working";
     this.working = true;
     try {
@@ -205,23 +212,43 @@ class BobUpdates {
   waitIdle() {
     this.clock.clearInterval(this.idleTimer);
     const tryNow = () => {
-      if (!this.ready || this.installing || !this.idle()) return;
-      this.install();
+      if (!this.ready || this.installing || !this.idle(!!this.asked)) return;
+      this.install().catch((error) => {
+        this.installing = false;
+        this.progress("Bob couldn’t update: " + error.message);
+      });
     };
     this.idleTimer = this.clock.setInterval(tryNow, IDLE_CHECK);
     this.idleTimer.unref?.();
     tryNow();
   }
-  install() {
+  async install() {
     this.installing = true;
     this.clock.clearInterval(this.idleTimer);
-    this.log(`update: installing ${this.ready.slice(0, 7)}`);
+    // The line gets a moment to leave before Bob does.
+    await Promise.race([
+      this.log(`update: installing ${this.ready.slice(0, 7)}`),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
+    this.place();
+    this.quit();
+  }
+  // He quit Bob himself: a waiting update goes in now, and Bob stays closed.
+  quitting() {
+    if (!this.ready || this.installing) return;
+    this.installing = true;
+    this.place({ BOB_OPEN: "0" });
+  }
+  place(env = {}) {
     this.launch(
       "/bin/bash",
       ["scripts/bob-app.sh", "--install", String(this.pid)],
-      { cwd: this.build.source, env: this.env, logFile: this.logFile },
+      {
+        cwd: this.build.source,
+        env: { ...this.env, ...env },
+        logFile: this.logFile,
+      },
     );
-    this.quit();
   }
 }
 

@@ -496,9 +496,10 @@ function startBobUpdates() {
   bobUpdates = new BobUpdates({
     build: bobBuild,
     logFile: path.join(app.getPath("logs"), "update.log"),
-    // Never while he's talking, working, asking or being set up.
-    idle: () =>
-      !live &&
+    // Never while he's talking, working, asking or being set up. A connection kept warm since the bar opened isn't
+    // use. In front of him, only when he asked for it.
+    idle: (asked) =>
+      (asked || !bar || bar.isDestroyed() || !bar.isFocused()) &&
       !busy &&
       !voice &&
       !reviewing() &&
@@ -525,7 +526,7 @@ function startBobUpdates() {
 function bobLog(line) {
   try {
     const token = readKey("bob", config, safeStorage, providerEnv);
-    if (token) new BobLink({ url: config.bobUrl, token }).log(line);
+    if (token) return new BobLink({ url: config.bobUrl, token }).log(line);
   } catch {
     // Not paired: the update log on the Mac has it.
   }
@@ -545,7 +546,7 @@ function tellAboutUpdates() {
   });
 }
 async function checkForUpdates() {
-  if (bobUpdates) return void (await bobUpdates.check());
+  if (bobUpdates) return void (await bobUpdates.check(true));
   await updates.check();
 }
 function write(next) {
@@ -2514,6 +2515,7 @@ else
     });
   });
 app.on("will-quit", () => {
+  bobUpdates?.quitting();
   astraHands?.close();
   cleanup();
   globalShortcut.unregisterAll();
