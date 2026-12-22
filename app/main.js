@@ -103,9 +103,12 @@ const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
 const {
   approve,
   patchMatches,
+  sameSpot,
+  samePage,
   reviewing,
   reviewCount,
 } = require("./controls/review");
+const { patience } = require("./calm");
 const { paste } = require("./paste");
 const { portalDisplay, portalSource } = require("./gnome");
 const { Login, LOGIN_FLAG } = require("./login");
@@ -380,6 +383,8 @@ const guard = new Guard({
   },
   reviewMode,
   patchMatches,
+  sameSpot,
+  samePage,
 });
 // People who set up an earlier version keep the questions they chose then.
 function reviewMode() {
@@ -1240,7 +1245,9 @@ function listeningTip() {
     : tr("Opensky · Listening");
 }
 function finish(message, kind = "done") {
-  if (guard.unverified || guard.unverifiedClick) {
+  // The quick engine has looked again since, and says itself what came of it.
+  const looked = provider() === "bob" && duo();
+  if (!looked && (guard.unverified || guard.unverifiedClick)) {
     kind = "notice";
     message = unsure(tr);
   }
@@ -1422,20 +1429,21 @@ function progress(text) {
   ui("answering", text);
 }
 let executing;
-async function act(steps, localOnly = false) {
+// careful: the quick engine's batches. It waits for each step to show, and never clicks what has changed meanwhile.
+async function act(steps, localOnly = false, careful = false) {
   validate(steps);
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
-  return runBatch(steps, localOnly);
+  return runBatch(steps, localOnly, undefined, careful);
 }
 // A workflow resolves names as the desktop changes. Keep ownership of the
 // desktop and the expected pointer for the entire sequence, including waits.
-async function runBatch(steps, localOnly, resolveStep) {
+async function runBatch(steps, localOnly, resolveStep, careful) {
   if (executing === epoch || reviewing())
     throw Error("Paused · Another action is pending.");
   const token = (executing = epoch);
   try {
-    return await execute(steps, localOnly, resolveStep);
+    return await execute(steps, localOnly, resolveStep, careful);
   } finally {
     if (executing === token) executing = undefined;
   }
@@ -1450,7 +1458,26 @@ async function keyboardTarget(signal) {
   if (!target) throw Error(tr("Paused · The target changed. Ask again."));
   return target;
 }
-async function execute(steps, localOnly, resolveStep) {
+// After Bob does something: until the screen has reacted and is quiet again (app/calm.js). Undefined where there's no
+// live video of the screen to watch.
+let didLast = null;
+let didAt = 0;
+async function calmed(step = didLast, first) {
+  if (!step || compositor) return;
+  const r = await media("calm", {
+    first: first ?? patience(step.action, step.text),
+    ago: performance.now() - didAt,
+    max: step.action === "wait" ? 3000 : 1800,
+    // The place he clicked lights up at once; that isn't the answer yet.
+    y: step.action.includes("click") ? step.y : undefined,
+  });
+  guard.cached = null;
+  if (r?.changed) guard.progressed();
+  return r;
+}
+async function execute(steps, localOnly, resolveStep, careful = false) {
+  careful &&= !localOnly && !compositor;
+  if (!localOnly) didLast = null;
   disarm();
   if (!localOnly) shortcuts.reset();
   const token = epoch;
@@ -1498,6 +1525,32 @@ async function execute(steps, localOnly, resolveStep) {
         throw Error("Pointer outside the primary display.");
       s = { ...s, x, y };
     }
+    if (careful && index) {
+      // Chosen from a picture taken before the earlier steps: only while what he means to click is still there.
+      const earlier = steps[index - 1].action;
+      // Going from field to field needs no waiting; a last click does, for suggestions under what he typed.
+      const field = steps[index + 1]?.action === "type";
+      const { x, y } = steps[index - 1];
+      const again = Math.abs(s.x - x) < 4 && Math.abs(s.y - y) < 4;
+      if (a.includes("click") && !(earlier === "type" && field))
+        await calmed(didLast, earlier.includes("click") ? 300 : undefined);
+      if (token !== epoch) throw Error("Cancelled");
+      if (a.includes("click") && !(await guard.stillThere(s, again))) {
+        const rest = steps.length - index;
+        return `${result} Step ${index + 1} wasn't done: the page changed, or something opened, since you chose it.${rest > 1 ? ` The ${rest - 1} after it weren't done either.` : ""} Choose again from the new picture.`.trim();
+      }
+      // A new tab or a search window opened by the keys before, a list by the click: go on once it's there.
+      const opens =
+        earlier === "open" ||
+        (earlier.includes("click") && a === "press") ||
+        (earlier === "press" &&
+          /primary|enter|return/i.test(steps[index - 1].text));
+      if (["type", "press"].includes(a) && opens) {
+        await calmed(didLast, earlier === "open" ? undefined : 300);
+        await guard.settled();
+      }
+      await check();
+    }
     // Bind each key step before review. An earlier click may legitimately
     // select a window, but approval must never transfer to another one.
     const target =
@@ -1514,16 +1567,41 @@ async function execute(steps, localOnly, resolveStep) {
       if (process.platform === "win32" && driver.active() !== target)
         throw Error(tr("Paused · The target changed. Ask again."));
     };
+    if (careful && !["label", "box", "line", "wait"].includes(a))
+      await media("glance");
+    // Suggestions under his words, or a calendar under the field he just clicked, don't stop the next key.
+    const previously = steps[index - 1]?.action;
+    const suggests =
+      (a === "press" &&
+        previously === "type" &&
+        /^(enter|return)$/i.test(s.text.trim())) ||
+      (a === "type" && !!previously?.includes("click"));
     const before = localOnly
       ? {}
-      : await guard.before(s, check, { requireReview: !!resolveStep });
+      : await guard.before(s, check, {
+          requireReview: !!resolveStep,
+          page: careful && (suggests ? "skip" : "check"),
+        });
     if (token !== epoch) throw Error("Cancelled");
     const verify = async () => {
       if (localOnly) return;
       if (token !== epoch) throw Error("Cancelled");
-      const feedback = await guard.after(s, index < steps.length - 1);
+      const coming = steps[index + 1];
+      const feedback = await guard.after(
+        s,
+        !!coming,
+        careful && coming
+          ? coming.action === "type"
+            ? { typing: true, patience: 120 }
+            : { patience: 600 }
+          : {},
+      );
       if (feedback) result = [result, feedback].filter(Boolean).join(" ");
     };
+    if (careful && !["label", "box", "line", "wait"].includes(a)) {
+      didLast = s;
+      didAt = performance.now();
+    }
     if (before.pressed) {
       await delay(55);
       await verify();
@@ -1571,7 +1649,12 @@ async function execute(steps, localOnly, resolveStep) {
       continue;
     }
     if (a === "wait") {
-      await delay(400);
+      // Bob asks to wait when something is loading: until it's there, not a fixed moment.
+      if (careful) {
+        await media("glance");
+        didAt = performance.now();
+        await calmed(s);
+      } else await delay(400);
       continue;
     }
     if (mac && !systemPreferences.isTrustedAccessibilityClient(false))
@@ -1598,7 +1681,8 @@ async function execute(steps, localOnly, resolveStep) {
         );
         if (frames > 1) await delay(12);
       }
-      if (a.includes("click")) await delay(15);
+      // For the quick engine, until the pointer is in the picture, to see a tick appear under it.
+      if (a.includes("click")) await delay(careful ? 70 : 15);
       if (
         a.includes("click") ||
         (a === "scroll" && process.platform === "win32")
@@ -1680,6 +1764,8 @@ async function execute(steps, localOnly, resolveStep) {
         await delay(12);
       }
     }
+    // The screen's answer comes from here on.
+    if (careful) didAt = performance.now();
     if (a === "type") guard.wrote(s.text);
     if (!localOnly) await delay(config.slow ? 250 : 55);
     await verify();
@@ -1817,6 +1903,7 @@ function connect() {
       ? {
           peer: (message) => ui("peer", message),
           closer: (area) => media("closer", area),
+          calm: () => calmed(),
           // Moving or renaming a file: the same question as any other move, with the same ways to answer it.
           confirm: async (what) =>
             guard.reviewMode() === "never" ||
@@ -1860,11 +1947,12 @@ function connect() {
       acted = false;
       return isWorkflow(text) ? runWorkflow(text, true) : undefined;
     },
-    observe: (frame, share = true) =>
+    observe: (frame, share = true, size) =>
       // The quick engine sees his screen live anyway, so it gets the names on the buttons too.
       guard.observe(
         frame,
         share && (config.shareControls === true || (mode === "bob" && duo())),
+        size,
       ),
     point: (text) => guard.point(text, config.language),
     partial: (text) => ui("partial", text),
@@ -1874,7 +1962,11 @@ function connect() {
       numbers.clear();
     },
     act: (steps, localOnly) =>
-      act(steps, !!localOnly && !steps.some((s) => needsReview(s))),
+      act(
+        steps,
+        !!localOnly && !steps.some((s) => needsReview(s)),
+        mode === "bob" && duo(),
+      ),
     // After doing something, a few words are enough. An answer stays open.
     done: (message) =>
       message.startsWith("Paused · ")

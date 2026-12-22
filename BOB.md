@@ -71,12 +71,36 @@ OpenAI key:
   little fast until it's caught up.
 - GPT-Live sometimes hands over before Jon has finished. A first step that comes back while he's still talking waits
   for the rest of his words (twice at most, so a long explanation doesn't hold Bob up).
-- What Jon adds while Bob works goes with the next picture. "Stop", "wait" or "never mind" stops at once, as does taking
-  the mouse. Instant commands ("scroll down") still need no model.
+- What Jon adds while Bob works goes with the next picture. "Stop", "wait" or "never mind" stops at once, and whatever
+  follows ("Wait, make it Saturday") is what Bob does next. If Jon uses the mouse himself, Bob waits until it's still,
+  looks again and carries on (four times a job). Instant commands ("scroll down") still need no model.
+- **Files:** `files` (`app/mac-files.js`) lists, waits for a download, moves, copies, renames, makes folders and opens,
+  without clicking in Finder. It asks before it moves or renames, never deletes or replaces, looks on disk afterwards,
+  and says so when macOS refuses access to a folder.
 - **When it isn't watching:** before the conversation starts, during a question on screen (the microphone is muted
   too), after 45 quiet seconds (GPT-Live pauses), and after 60 quiet seconds, when Bob stops listening altogether. While
   on, his voice and screen go to OpenAI and are not stored there. About $4 an hour on his API account.
 - Timings go to the dashboard's log as `[face] mac: duo …` and `[face] mac hands …`, never words.
+
+### Whole jobs
+
+Jon, 12/21, after his first evening with it: "with multi-turn complex tasks, it fails pretty hardcore. Sometimes it
+clicks the wrong thing." On a test desktop with a website that answers as slowly as a real one, that version finished 4
+of 9 jobs. What it took:
+
+- **Aim in pixels.** Asked for Opensky's 0 to 1000, Terra hit 32 of 42 targets; in the picture's own pixels 42 of 42, a
+  pixel from the middle. Every picture goes up with its size, and the app converts (`scaled` in `app/bob-duo.js`).
+- **Look when the page has answered** (`app/calm.js`). He used to look 0.2 s after a click, at the old page. The bar
+  watches its live picture of the screen in small gray squares: Bob looks once something has come and gone quiet, or
+  after 0.6 s when nothing does (0.8 s for Enter, 1.5 s for a `wait` step). A button that lights up or a field that loses
+  its outline isn't an answer. "Done" is only said when the page answered, or after another look.
+- **Never act on an old picture.** Steps come in batches chosen from one picture. A later click is only done while its
+  place looks the same and nothing opened meanwhile; keys only while it's still the same page. "Next" that became
+  "Finish" in the same spot is another button.
+- **What fails goes back to the hands**, with why: they look again and try another way, thinking harder after the second
+  miss. Five in a row, Jon's own no, or something only he can fix ends the job.
+- **Long jobs** start a fresh thread after 14 steps with a list of what's done, so answers stay quick, and Bob's voice
+  hears where the job is.
 
 ## Files
 
@@ -93,6 +117,8 @@ OpenAI key:
 - `app/bar.js`: plays Bob's voice (24 kHz pieces) and stops it when you talk.
 - `app/bob-astra.js`: Astra at the wheel (`test/bob-astra.test.js`).
 - `app/bob-duo.js`: the new engine (`test/bob-duo.test.js`); its live connection is in `app/bar.js` (`openPeer`).
+- `app/calm.js`: has the screen answered, and is it quiet (`test/calm.test.js`).
+- `app/mac-files.js`: the `files` tool (`test/mac-files.test.js`).
 - `app/mac-actions.js`: `open_on_mac` and `find_files`, the instant hands (`test/mac-actions.test.js`).
 - `app/bob-update.js`: Bob.app updating himself from his folder (`test/bob-update.test.js`).
 - `bob-builder.json` and `scripts/bob-app.sh`: Bob.app (`com.jvargas.bob`), built on the Mac and put in Applications.

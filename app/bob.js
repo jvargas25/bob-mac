@@ -90,14 +90,14 @@ class BobLink {
     );
   }
   // One step of the hands. Its lines (text, call, then done or error) go to onLine as they come.
-  async hands(previous, input, signal, onLine) {
+  async hands(previous, input, signal, onLine, effort) {
     const res = await this.fetch(this.base + "/api/face/hands", {
       method: "POST",
       headers: {
         authorization: "Bearer " + this.token,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ previous, input }),
+      body: JSON.stringify({ previous, input, effort }),
       signal,
     });
     // The dashboard restarted since the hands were started: same as a lost thread.

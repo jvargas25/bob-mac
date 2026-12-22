@@ -561,6 +561,18 @@ function closePeer() {
   p.pc.close();
 }
 const frameCanvas = document.createElement("canvas");
+// The screen in small gray squares, to tell when it has changed and when it's quiet again (app/calm.js).
+const glanceCanvas = document.createElement("canvas");
+let glanced = null;
+function glance() {
+  const { w, h } = Calm.SIZE;
+  const c = glanceCanvas;
+  if (c.width !== w) c.width = w;
+  if (c.height !== h) c.height = h;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(video, 0, 0, w, h);
+  return Calm.gray(g.getImageData(0, 0, w, h).data);
+}
 async function media(kind, arg, fresh = false) {
   if (fresh) {
     // Bind every GNOME recording to a new verified source. Leave the voice
@@ -574,6 +586,12 @@ async function media(kind, arg, fresh = false) {
     }
   }
   await capture();
+  // glance: how it looks before Bob does something. calm: wait for that to show, and for the page to finish changing.
+  if (kind === "glance") {
+    glanced = glance();
+    return true;
+  }
+  if (kind === "calm") return Calm.calm(glance, glanced, arg);
   if (kind === "record") {
     const parts = [];
     const blob = await new Promise((resolve, reject) => {

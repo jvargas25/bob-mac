@@ -8,6 +8,8 @@ const uncertainClick =
   "No visible change near the click. Inspect the new image for effects elsewhere. Do not repeat the click or assume it worked.";
 const changed =
   "The screen changed. Check the result in the new image before continuing.";
+const elsewhere =
+  "The words didn't show up where you clicked. Look at where they went before doing anything else.";
 const safeKey =
   /^(?:tab|shift\+tab|escape|left|right|up|down|home|end|pageup|pagedown|primary\+[lfta=\-1-9]|ctrl\+(?:shift\+)?tab)$/i;
 
@@ -62,6 +64,8 @@ class Guard {
     read,
     approve,
     patchMatches,
+    sameSpot = null,
+    samePage = null,
     showLabel,
     delay = wait,
     reviewMode = () => "all",
@@ -74,6 +78,8 @@ class Guard {
       read,
       approve,
       patchMatches,
+      sameSpot,
+      samePage,
       showLabel,
       delay,
       reviewMode,
@@ -99,6 +105,8 @@ class Guard {
     // A numbered selection spans two commands and needs the original AX references.
     if (!keepAccess) this.access.close();
     this.observation = this.retry = this.cached = this.attempt = null;
+    this.chosen = this.into = this.hover = null;
+    this.turned = this.restless = false;
     this.unverified = false;
     this.unverifiedClick = false;
     // Words typed for one request must never appear in a question about another.
@@ -196,7 +204,7 @@ class Guard {
       ? []
       : [was, now];
   }
-  async observe(frame, share = false) {
+  async observe(frame, share = false, size) {
     if (!frame) {
       this.observation = null;
       this.access.close();
@@ -207,16 +215,41 @@ class Guard {
       map: this.map(),
       at: this.pointer(),
     });
+    // The picture the model chooses its next steps from.
+    this.chosen = current;
     if (!share) return "";
     const controls = await current.map;
-    return this.observation === current ? hints(controls) : "";
+    return this.observation === current ? hints(controls, size) : "";
+  }
+  // Several steps can come at once, all chosen from one picture. When an earlier one changed the page, a later click
+  // must still land on what was there when it was chosen. (12/21: the third click of a batch hit the new page blind.) And
+  // when something opened meanwhile, suggestions under what he typed, he deals with that first, not with Save.
+  async stillThere(step, again = false) {
+    const { chosen, signal } = this;
+    if (!chosen || step.x == null) return true;
+    const now = await this.read();
+    signal.throwIfAborted();
+    return (
+      this.patchMatches(chosen.frame, now, step, {
+        pointers: this.pointers(chosen.at),
+        shapes: again ? "again" : "close",
+      }) &&
+      (this.restless || !this.samePage || this.samePage(chosen.frame, now))
+    );
+  }
+  // It took longer than after() waits, but the screen did change: what was done worked.
+  progressed() {
+    this.retry = this.cached = null;
+    this.unverified = this.unverifiedClick = false;
   }
   takeFrame() {
     const cached = this.cached;
     this.cached = null;
     return cached && performance.now() - cached.at < 180 ? cached.frame : null;
   }
-  async before(step, check, { requireReview = false } = {}) {
+  // page: keys go wherever the cursor is, so for the quick engine the page itself must still be the one they were chosen
+  // for. "skip" for an Enter right after his words: a list of suggestions may open under them.
+  async before(step, check, { requireReview = false, page } = {}) {
     const { signal, observation } = this;
     this.cached = null;
     signal.throwIfAborted();
@@ -234,7 +267,7 @@ class Guard {
         throw Error("Paused · That action had no visible effect.");
     }
     const review = needsReview(step, item);
-    if (!click && !review) return {};
+    if (!click && !review && page !== "check") return {};
     await check();
     const frame = observation?.frame ?? (await this.read());
     const at = observation?.at ?? this.pointer();
@@ -275,12 +308,24 @@ class Guard {
     }
     // A target must still look as it did in the proposal after confirmation.
     // This also protects unlabelled controls and apps with no accessibility API.
-    {
+    if (click || asked || page !== "skip") {
       const now = await this.read();
       signal.throwIfAborted();
       // A button that only changed color is still that button, except after a question: then it must look the same.
       const same = { pointers: this.pointers(at), shapes: !asked };
-      if (!this.patchMatches(frame, now, step, same)) stale();
+      const ok =
+        !click && !asked && page && this.samePage
+          ? this.samePage(frame, now)
+          : this.patchMatches(frame, now, step, same);
+      if (!ok) stale();
+      // The button looks the same, but the page around it is another one: the list was sorted, the results came in. He
+      // chose from the old page. A page that never rests (a video) is let through from the second time on.
+      if (click && page === "check" && !asked && !this.restless) {
+        const turned = !!this.samePage && !this.samePage(frame, now);
+        this.restless = turned && this.turned;
+        this.turned = turned;
+        if (turned && !this.restless) stale();
+      }
     }
     await check();
     if (!item) return { frame, at };
@@ -325,8 +370,28 @@ class Guard {
     signal.throwIfAborted();
     const same = { pointers: this.pointers(at), shapes: true };
     if (!this.patchMatches(frame, now, step, same)) stale();
+    this.hover = { frame: now, at: this.pointer() };
   }
-  async after(step, more) {
+  // The pointer is on what he clicked, in both pictures: a tick it half covers still shows.
+  ticked(frame, step) {
+    const { hover } = this;
+    return (
+      !!hover &&
+      !!this.sameSpot &&
+      !this.pointers(hover.at).length &&
+      !this.sameSpot(hover.frame, frame, step)
+    );
+  }
+  // Nothing else is going on: the next keys go to what's there now.
+  async settled() {
+    const { signal } = this;
+    const frame = await this.read();
+    signal.throwIfAborted();
+    if (frame) this.observation = { frame, map: null, at: this.pointer() };
+  }
+  // patience: how much longer to wait for something to show when more steps depend on it. typing: words come next. A click
+  // into a field that already had the cursor changes nothing; then the words themselves must show up there.
+  async after(step, more, { patience = 0, typing = false } = {}) {
     if (!mutates(step)) return "";
     // Any other input can send the words or open another conversation.
     if (!["type", "scroll"].includes(step.action)) this.typed = null;
@@ -348,13 +413,29 @@ class Guard {
       (local &&
         this.patchMatches(observation.frame, frame, step, {
           pointers: this.pointers(observation.at),
-        }));
+        }) &&
+        !this.ticked(frame, step));
     let frame = await next();
     let same = unchanged(frame);
-    if (same) {
+    for (let waited = 0; same && waited <= patience; waited += 120) {
       await this.delay(120);
       frame = await next();
       same = unchanged(frame);
+    }
+    const { into } = this;
+    this.into = this.hover = null;
+    let missed = false;
+    if (into && step.action === "type" && !same)
+      missed = same = this.patchMatches(observation.frame, frame, into, {
+        pointers: this.pointers(observation.at),
+      });
+    if (same && typing && local) {
+      this.into = step;
+      this.unverified = this.unverifiedClick = false;
+      this.retry = this.attempt;
+      this.cached = { frame, at: performance.now() };
+      this.observation = { frame, map: null, at: this.pointer() };
+      return "";
     }
     this.unverified = same;
     this.unverifiedClick = same && local;
@@ -364,7 +445,7 @@ class Guard {
     // Keep its baseline, but never reuse the previous control identities.
     this.observation = { frame, map: null, at: this.pointer() };
     return this.unverified
-      ? (local ? uncertainClick : uncertain) +
+      ? (missed ? elsewhere : local ? uncertainClick : uncertain) +
           (more ? " Remaining actions were skipped." : "")
       : changed;
   }

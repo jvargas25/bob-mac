@@ -25,6 +25,7 @@ function setup({
   press = () => true,
   matches = () => true,
   reviewMode,
+  ...more
 } = {}) {
   const events = [];
   const guard = new Guard({
@@ -52,6 +53,7 @@ function setup({
     showLabel: (s) => events.push(s),
     delay: noop,
     reviewMode,
+    ...more,
   });
   return { guard, events };
 }
@@ -576,4 +578,119 @@ test("open aliases resolve to listed programs and still run without review", () 
     const [step] = validate([{ action: "open", text }]);
     assert.equal(needsReview(step), false, text);
   }
+});
+
+// The quick engine's batches (12/21: "with multi-turn complex tasks, it fails pretty hardcore").
+const quick = { reviewMode: () => "never" };
+test("a click into a field that already had the cursor: the words decide whether it worked", async () => {
+  const type = { action: "type", text: "blue mug" };
+  const { guard } = setup({ ...quick, snapshot: () => view() });
+  await guard.observe("before");
+  await guard.before(click, noop, { page: "check" });
+  assert.equal(await guard.after(click, true, { typing: true }), "");
+  assert.equal(guard.unverified, false);
+  await guard.before(type, noop, { page: "check" });
+  // They came out somewhere else on the screen: nothing follows, above all no Enter.
+  guard.read = async () => "elsewhere";
+  guard.patchMatches = () => true;
+  assert.match(
+    await guard.after(type, true),
+    /didn't show up where you clicked/,
+  );
+  assert(guard.unverified);
+  // And where he clicked: on he goes.
+  const good = setup({ ...quick, snapshot: () => view() }).guard;
+  await good.observe("before");
+  await good.before(click, noop);
+  await good.after(click, true, { typing: true });
+  await good.before(type, noop);
+  good.read = async () => "typed";
+  assert.match(await good.after(type, true), /The screen changed/);
+  assert.equal(good.unverified, false);
+});
+test("a slow page: more patience when steps depend on it, and what came late counts", async () => {
+  const slow = setup({
+    ...quick,
+    snapshot: () => view(),
+    screen: ["before", "before", "before", "before", "after"],
+  }).guard;
+  await slow.observe("before");
+  await slow.before(click, noop);
+  assert.match(
+    await slow.after(click, true, { patience: 600 }),
+    /The screen changed/,
+  );
+  const { guard } = setup({ ...quick, snapshot: () => view() });
+  await guard.observe("before");
+  await guard.before(click, noop);
+  await guard.after(click, false);
+  guard.progressed();
+  await guard.observe("before");
+  await guard.before(click, noop);
+});
+test("a later step is only done while what he chose is still there", async () => {
+  const { guard } = setup({ screen: ["before", "after"] });
+  await guard.observe("before");
+  assert.equal(await guard.stillThere(click), true);
+  assert.equal(await guard.stillThere(click), false);
+  assert.equal(await guard.stillThere({ action: "click" }), true);
+  // Save looks the same, but a list of suggestions opened under what he typed.
+  const { guard: list } = setup({
+    patchMatches: () => true,
+    samePage: (a, b) => a === b,
+    screen: ["before", "suggestions"],
+  });
+  await list.observe("before");
+  assert.equal(await list.stillThere(click), true);
+  assert.equal(await list.stillThere(click), false);
+});
+test("the page turned while he was choosing: he looks again, but a film doesn't stop him for good", async () => {
+  const same = { patchMatches: () => true, samePage: (a, b) => a === b };
+  const { guard, events } = setup({
+    ...quick,
+    ...same,
+    snapshot: () => view(),
+    screen: ["p1", "p2", "p3"],
+  });
+  for (const key of ["tab", "enter"]) {
+    const { guard: keys } = setup({ ...quick, ...same, screen: ["other"] });
+    await keys.observe("before");
+    await assert.rejects(
+      keys.before({ action: "press", text: key }, noop, { page: "check" }),
+      /changed/,
+    );
+  }
+  const typed = setup({ ...quick, ...same, screen: ["suggestions"] }).guard;
+  await typed.observe("before");
+  await typed.before({ action: "press", text: "enter" }, noop, {
+    page: "skip",
+  });
+  await guard.observe("p0");
+  await assert.rejects(guard.before(click, noop, { page: "check" }), /changed/);
+  await guard.observe("p1b");
+  await guard.before(click, noop, { page: "check" });
+  await guard.observe("p2b");
+  await guard.before(click, noop, { page: "check" });
+  assert.deepEqual(events, []);
+});
+test("a tick the pointer half covers is a change", async () => {
+  const { guard } = setup({
+    ...quick,
+    snapshot: () => view(),
+    patchMatches: () => true,
+    sameSpot: (a, b) => a === b,
+    pointer: () => ({ x: 500, y: 500 }),
+    screen: ["before", "hovering", "ticked"],
+  });
+  await guard.observe("before");
+  const before = await guard.before(click, noop);
+  await guard.recheck(before, click);
+  assert.match(await guard.after(click, true), /The screen changed/);
+});
+test("the names on the controls come in the picture's pixels when he aims in those", async () => {
+  const { guard } = setup();
+  assert.match(
+    await guard.observe("before", true, { w: 1440, h: 900 }),
+    /\["button","Search",720,450\]/,
+  );
 });

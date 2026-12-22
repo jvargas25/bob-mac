@@ -14,10 +14,11 @@ const under = (spots, x, y) =>
   );
 
 // The same picture, apart from small JPEG noise, a blinking caret, and the pointer where it was or is now.
-function samePatch(old, now, width, spots = []) {
+// [only]: just the few pixels around a click, where a handful is enough.
+function samePatch(old, now, width, spots = [], only = null) {
   if (!old.length || old.length !== now.length) return false;
   let different = 0;
-  const limit = Math.min(320, Math.ceil((old.length / 4) * 0.003));
+  const limit = only ? 8 : Math.min(320, Math.ceil((old.length / 4) * 0.003));
   for (let i = 0; i < old.length; i += 4) {
     if (
       Math.abs(old[i] - now[i]) +
@@ -27,6 +28,12 @@ function samePatch(old, now, width, spots = []) {
     )
       continue;
     const p = i / 4;
+    if (
+      only &&
+      (Math.abs((p % width) - only.at.x) > only.side ||
+        Math.abs(Math.floor(p / width) - only.at.y) > only.side)
+    )
+      continue;
     if (spots.length && under(spots, p % width, Math.floor(p / width)))
       continue;
     if (++different > limit) return false;
@@ -36,7 +43,14 @@ function samePatch(old, now, width, spots = []) {
 
 // The same shapes in the same places, whatever their color: a button that lit up still has its words and outline; a
 // moved button, another label or something on top of it doesn't. [at] is where the click goes.
-function sameShapes(old, now, width, at, spots = []) {
+function sameShapes(
+  old,
+  now,
+  width,
+  at,
+  spots = [],
+  { nearby, label: reach = 45 } = {},
+) {
   if (!old.length || old.length !== now.length) return false;
   const height = old.length / 4 / width;
   const gray = (b) => {
@@ -69,6 +83,34 @@ function sameShapes(old, now, width, at, spots = []) {
     after[i + width];
   const all = { was: 0, is: 0 };
   const close = { was: 0, is: 0 };
+  // The label itself, right where the click goes. "Next" that became "Finish" keeps its outline, and must not pass.
+  const label = { was: 0, is: 0, now: 0, old: 0 };
+  const old1 = (i) =>
+    before[i] ||
+    before[i - 1] ||
+    before[i + 1] ||
+    before[i - width] ||
+    before[i + width];
+  for (let i = 0; i < after.length; i++) {
+    if (!after[i] && !before[i]) continue;
+    const x = i % width;
+    const y = Math.floor(i / width);
+    if (Math.abs(x - at.x) > reach || Math.abs(y - at.y) > 9) continue;
+    if (under(spots, x, y)) continue;
+    if (before[i]) {
+      label.was++;
+      if (near(i)) label.is++;
+    }
+    if (after[i]) {
+      label.now++;
+      if (old1(i)) label.old++;
+    }
+  }
+  if (
+    label.was >= 12 &&
+    (label.is < label.was * 0.8 || label.old < label.now * 0.7)
+  )
+    return false;
   for (let i = 0; i < before.length; i++) {
     if (!before[i]) continue;
     const x = i % width;
@@ -82,6 +124,8 @@ function sameShapes(old, now, width, at, spots = []) {
       close.is += kept;
     }
   }
+  // Only the control itself: words typed in the field above don't matter.
+  if (nearby && close.was >= 20) return close.is >= close.was * 0.85;
   // Nothing drawn there to recognize it by.
   if (all.was < 40) return false;
   return (
@@ -89,4 +133,28 @@ function sameShapes(old, now, width, at, spots = []) {
   );
 }
 
-module.exports = { samePatch, sameShapes };
+// The picture moved sideways by [by] pixels.
+function shifted(b, width, by) {
+  if (!by) return b;
+  const out = new Uint8Array(b.length);
+  for (let row = 0; row < b.length; row += width * 4)
+    for (let x = 0; x < width; x++) {
+      const from = Math.max(0, Math.min(width - 1, x + by));
+      out.set(b.subarray(row + from * 4, row + from * 4 + 4), row + x * 4);
+    }
+  return out;
+}
+// The + he clicks three times: "1" became "2", which is wider, and the button is a few pixels further on.
+function sameAgain(old, now, width, at, spots = []) {
+  for (const by of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5])
+    if (
+      sameShapes(old, shifted(now, width, by), width, at, spots, {
+        nearby: true,
+        label: 14,
+      })
+    )
+      return true;
+  return false;
+}
+
+module.exports = { samePatch, sameShapes, sameAgain };

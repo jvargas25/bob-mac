@@ -1,7 +1,16 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { setTimeout: wait } = require("node:timers/promises");
-const { BobDuo, STOP, ONLY_STOP, BYE, NOTE } = require("../app/bob-duo");
+const {
+  BobDuo,
+  STOP,
+  ONLY_STOP,
+  BYE,
+  NOTE,
+  duoDesktop,
+  pictureSize,
+  scaled,
+} = require("../app/bob-duo");
 const { LocalCommands } = require("../app/commands");
 
 async function until(check, what = "timed out") {
@@ -271,7 +280,7 @@ test("a stop mid-click: the next task answers the cut-short call and doesn't tak
     out.steps[1].input[0].output,
     "He stopped you before this finished.",
   );
-  assert.match(text(out.steps[1]), /just now: , no, Calendar/);
+  assert.match(text(out.steps[1]), /just now: Wait, no, Calendar/);
   bot.close();
 });
 
@@ -491,7 +500,7 @@ test("a long job starts afresh on the way, with what's done; so does a new one a
 test("Bob's own tools and close-ups; unreadable steps go back to the hands", async () => {
   const { bot, out, event, say, hand } = setup([
     { calls: [["search_notes", { query: "wifi" }]] },
-    { calls: [["look_closer", { x: 900, y: 0, w: 400, h: 100 }]] },
+    { calls: [["look_closer", { x: 1296, y: 0, w: 400, h: 90 }]] },
     { calls: [["desktop", { steps: [{ action: "fly" }] }]] },
     { text: "It's bluebird." },
   ]);
@@ -501,7 +510,12 @@ test("Bob's own tools and close-ups; unreadable steps go back to the hands", asy
   await until(() => out.done.length);
   assert.deepEqual(out.called.slice(0, 2), ["search_notes", { query: "wifi" }]);
   assert.equal(out.steps[1].input.length, 1, "no picture needed after notes");
+  // Of a 1440 by 900 picture, in Opensky's 0 to 1000.
   assert.deepEqual(out.area, { x: 900, y: 0, w: 100, h: 100 });
+  assert.match(
+    out.steps[2].input[0].output[0].text,
+    /1296–1440 across, 0–90 down/,
+  );
   assert.equal(out.steps[2].input[0].output[1].type, "input_image");
   assert.match(out.steps[3].input[0].output, /Nothing happened/);
   assert.equal(out.acts.length, 0);
@@ -701,5 +715,221 @@ test("someone who keeps talking doesn't keep Bob from starting", async () => {
   await until(() => out.done.length);
   assert.equal(out.acts.length, 1, "held twice, then started");
   assert.match(text(out.steps[3]), /number 3/);
+  bot.close();
+});
+
+// Terra hit 32 of 42 targets in Opensky's 0 to 1000 and 42 of 42 in the picture's pixels.
+test("he aims in the picture's own pixels, and the app turns them into Opensky's scale", async () => {
+  const sof = Buffer.from([
+    0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 17, 8, 0x03, 0xa4, 0x05,
+    0xa0, 3, 0, 0, 0, 0,
+  ]);
+  const url = `data:image/jpeg;base64,${sof.toString("base64")}`;
+  assert.deepEqual(pictureSize(url), { w: 1440, h: 932 });
+  assert.equal(pictureSize("data:image/jpeg;base64,FRAME1"), null);
+  assert.equal(pictureSize(""), null);
+  const said = JSON.stringify([duoDesktop, NOTE]);
+  assert.doesNotMatch(said, /0 to 1000|"maximum":1000/);
+  assert.match(said, /pixels in the latest full picture/);
+  const sizes = [];
+  const { bot, out, event, say, hand } = setup(
+    [
+      {
+        calls: [["desktop", { steps: [{ action: "click", x: 720, y: 466 }] }]],
+      },
+      { text: "Done." },
+    ],
+    {
+      frame: async () => url,
+      observe: async (frame, share, size) => (
+        sizes.push([share, size]),
+        "names"
+      ),
+    },
+  );
+  event("session.started");
+  say("Click the middle");
+  hand();
+  await until(() => out.done.length);
+  assert.match(text(out.steps[0]), /1440 pixels wide and 932 high/);
+  assert.deepEqual(sizes[0], [true, { w: 1440, h: 932 }]);
+  assert.deepEqual([out.acts[0][0][0].x, out.acts[0][0][0].y], [500, 500]);
+  assert.equal(scaled("no", { w: 1, h: 1 }), "no");
+  bot.close();
+});
+
+test("a step that doesn't work goes back to the hands, who think harder; five in a row and he says so", async () => {
+  const fails = [
+    "Paused · That action had no visible effect.",
+    "Paused · Couldn’t confirm this button. No second click was sent.",
+    "Paused · The target changed. Ask again.",
+  ];
+  const efforts = [];
+  const one = () => ({ calls: [["desktop", click()]] });
+  const { bot, out, event, say, hand } = setup([
+    one(),
+    one(),
+    one(),
+    one(),
+    { text: "Found it." },
+  ]);
+  const { hands } = bot.link;
+  bot.link.hands = (previous, input, signal, onLine, effort) => {
+    efforts.push(effort);
+    return hands(previous, input, signal, onLine);
+  };
+  bot.act = async () => {
+    if (fails.length) throw Error(fails.shift());
+    return "The screen changed.";
+  };
+  event("session.started");
+  say("Find it");
+  hand();
+  await until(() => out.done.length);
+  assert.deepEqual(out.done, ["Found it."]);
+  assert.deepEqual(out.paused, []);
+  assert.deepEqual(efforts, [
+    undefined,
+    undefined,
+    "medium",
+    "medium",
+    undefined,
+  ]);
+  const told = out.steps.slice(1).map((s) => s.input[0].output);
+  assert.match(told[0], /nothing visible changed.*another way/s);
+  assert.match(told[1], /Couldn’t confirm this button.*Look again/s);
+  assert.match(told[2], /screen had changed/);
+  bot.close();
+
+  const stuck = setup(Array.from({ length: 8 }, one));
+  stuck.bot.act = async () => {
+    throw Error("Paused · That action had no visible effect.");
+  };
+  stuck.event("session.started");
+  stuck.say("Find it");
+  stuck.hand();
+  await until(() => stuck.out.paused.length);
+  assert.equal(stuck.out.steps.length, 5);
+  stuck.bot.close();
+});
+
+test("his own no ends the job at once", async () => {
+  const { bot, out, event, say, hand } = setup([
+    { calls: [["desktop", click()]] },
+  ]);
+  bot.act = async () => {
+    throw Error("Action cancelled");
+  };
+  event("session.started");
+  say("Send it");
+  hand();
+  await until(() => out.paused.length);
+  assert.equal(out.steps.length, 1);
+  bot.close();
+});
+
+test("done means the page answered: a button that only lit up gets another look, a slow page is waited for", async () => {
+  const finish = click({ finish: "Added it." });
+  const calms = [
+    { changed: false, still: true, ms: 610 },
+    { changed: true, still: true, ms: 700 },
+  ];
+  const { bot, out, event, say, hand } = setup(
+    [{ calls: [["desktop", finish]] }, { calls: [["desktop", finish]] }],
+    { calm: async () => calms.shift() },
+  );
+  const results = [
+    "The screen changed.",
+    "No visible change near the click. Do not repeat the click.",
+  ];
+  bot.act = async () => results.shift();
+  event("session.started");
+  say("Add it");
+  hand();
+  await until(() => out.done.length);
+  assert.equal(out.steps.length, 2, "one more look, then finished by itself");
+  assert.deepEqual(out.done, ["Added it."]);
+  bot.close();
+});
+
+test("he's told when the page was only slow, and what wasn't done", async () => {
+  const calms = [
+    { changed: true, still: true, ms: 640 },
+    { changed: false, still: true, ms: 600 },
+  ];
+  const { bot, out, event, say, hand } = setup(
+    [
+      { calls: [["desktop", click()]] },
+      { calls: [["desktop", click()]] },
+      { text: "OK." },
+    ],
+    { calm: async () => calms.shift() },
+  );
+  const results = [
+    "No visible change near the click. Remaining actions were skipped.",
+    "No visible change near the click.",
+  ];
+  bot.act = async () => results.shift();
+  event("session.started");
+  say("Go on");
+  hand();
+  await until(() => out.done.length);
+  assert.match(
+    out.steps[1].input[0].output,
+    /took a moment, then the screen changed\. The steps after it weren't done/,
+  );
+  assert.match(out.steps[2].input[0].output, /Still nothing after 0\.6 s/);
+  bot.close();
+});
+
+// 12/21: "Wait, make it Saturday" stopped him and dropped the Saturday.
+test("wait, and what he wants instead: he stops at once and goes on with that", async () => {
+  for (const pieces of [
+    [" Wait, make it Saturday, and four seats."],
+    [" Wait", ", make it", " Saturday, and four seats."],
+  ]) {
+    let aborted = false;
+    const { bot, out, event, say, hand } = setup([
+      (onLine, signal) =>
+        new Promise((resolve) =>
+          signal.addEventListener("abort", () => ((aborted = true), resolve())),
+        ),
+      { text: "Saturday, four seats." },
+    ]);
+    event("session.started");
+    say("Fill this in for Tuesday");
+    hand();
+    await until(() => out.steps.length === 1);
+    say(pieces[0]);
+    await until(() => aborted, "stopped at the first word");
+    pieces.slice(1).forEach(say);
+    hand("d2");
+    await until(() => out.done.length);
+    assert.match(
+      text(out.steps[1]),
+      /just now: Wait, make it Saturday, and four seats\./,
+    );
+    assert.deepEqual(out.done, ["Saturday, four seats."]);
+    bot.close();
+  }
+  // A bare stop is only that, and doesn't tag along with what he asks next.
+  const { bot, out, event, say, hand } = setup([
+    (onLine, signal) =>
+      new Promise((resolve) => signal.addEventListener("abort", resolve)),
+    { text: "It's open." },
+  ]);
+  event("session.started");
+  say("Fill this in");
+  hand();
+  await until(() => out.steps.length === 1);
+  say(" Stop it, please.");
+  hand("d2");
+  await wait(1700);
+  assert.equal(out.steps.length, 1);
+  bot.lines.at(-1).at -= 5000;
+  say("What's on my calendar?");
+  hand("d3");
+  await until(() => out.done.length);
+  assert.match(text(out.steps[1]), /just now: What's on my calendar\?$/m);
   bot.close();
 });

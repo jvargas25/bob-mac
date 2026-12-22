@@ -23,13 +23,34 @@ const delay = (ms, signal) =>
     );
   });
 
+// Terra aims in the picture's own pixels. Asked for Opensky's 0 to 1000 it hit 32 of 42 targets, often 20 pixels off or
+// answering in pixels anyway; in pixels 42 of 42, a pixel from the middle. (12/21, Jon: "Sometimes it clicks the wrong
+// thing.") The app turns them into Opensky's scale.
+const pixel = (description) => ({ type: "number", minimum: 0, description });
+const steps = desktop.parameters.properties.steps;
 // The screen tool, with a way to end on the last batch: no extra look when there's nothing left to see.
 const duoDesktop = {
   ...desktop,
+  description: desktop.description.replace(
+    /All positions[^.]*\./,
+    "Positions and sizes are pixels in the latest full picture; its size is given with it.",
+  ),
   parameters: {
     ...desktop.parameters,
     properties: {
-      ...desktop.parameters.properties,
+      steps: {
+        ...steps,
+        items: {
+          ...steps.items,
+          properties: {
+            ...steps.items.properties,
+            x: pixel("Pixels from the left of the picture"),
+            y: pixel("Pixels from the top of the picture"),
+            w: pixel("Pixels wide"),
+            h: pixel("Pixels high"),
+          },
+        },
+      },
       finish: {
         type: "string",
         description:
@@ -38,18 +59,53 @@ const duoDesktop = {
     },
   },
 };
-const unit = { type: "number", minimum: 0, maximum: 1000 };
 const lookTool = {
   type: "function",
   name: "look_closer",
   description:
-    "A sharp close-up of part of the screen, for small text or crowded controls. Positions are 0 to 1000, as for desktop.",
+    "A sharp close-up of part of the screen, for small text or crowded controls. x, y, w and h are pixels in the full picture, as for desktop. Positions you click are always in the full picture, never in the close-up.",
   parameters: {
     type: "object",
     required: ["x", "y", "w", "h"],
-    properties: { x: unit, y: unit, w: unit, h: unit },
+    properties: {
+      x: pixel("Left edge"),
+      y: pixel("Top edge"),
+      w: pixel("Width"),
+      h: pixel("Height"),
+    },
   },
 };
+// The picture's size, from the start of the JPEG itself.
+function pictureSize(url) {
+  const data = String(url).split("base64,")[1];
+  if (!data) return null;
+  const b = Buffer.from(data.slice(0, 16_000), "base64");
+  if (b[0] !== 0xff || b[1] !== 0xd8) return null;
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
+    const kind = b[i + 1];
+    if (kind >= 0xc0 && kind <= 0xc3)
+      return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
+// From the picture's pixels to Opensky's 0 to 1000.
+function scaled(list, { w, h }) {
+  if (!Array.isArray(list)) return list;
+  const part = (v, all) => (Number(v) * 1000) / all;
+  return list.map((step) => {
+    if (!step || typeof step !== "object") return step;
+    const out = { ...step };
+    for (const [key, all] of [
+      ["x", w],
+      ["w", w],
+      ["y", h],
+      ["h", h],
+    ])
+      if (step[key] != null) out[key] = Math.min(1000, part(step[key], all));
+    return out;
+  });
+}
 const stopTool = {
   type: "function",
   name: "stop_listening",
@@ -76,12 +132,18 @@ const astraTool = {
 };
 const NOTE = [
   QUICK_NOTE,
-  DESKTOP_NOTE,
+  DESKTOP_NOTE.replace(
+    /Positions are[^.]*\./,
+    "Positions are pixels in the latest full picture, origin top left.",
+  ),
   SPEED,
   "Most requests are one or two steps: do them in one desktop call with finish set. Another look costs him a second. In a longer job, finish belongs only on the very last part.",
   "Files: use files, not clicks in Finder. After a click that downloads something, call files wait_download to know it arrived and what it's called, then move or open that name.",
   "Only you can reach this Mac's screen and files: never hand those to work_on or another tool. If you can't do it here, say so plainly.",
   "If the pointer or keyboard was his for a moment, look at what's there now and carry on with the job.",
+  "The app waits for the screen to react and settle before you see it, so don't add wait steps by habit. If the picture still shows something loading, one wait step waits until it's there. Never click again just because it was slow.",
+  "Every click in a call is chosen from the picture you have now. After a step that opens a page, a menu or new results, stop and look: a later click is only done if its place still looks the same.",
+  "When something didn't work, find out why before you try again: another control, the keyboard, scrolling to it, or look_closer.",
   "Opening or finding something tells you what happened, without a new picture. To go on from there, look first with a desktop wait step.",
 ].join("\n");
 const MAC = [duoDesktop, lookTool, openTool, filesTool, fileTool, stopTool];
@@ -115,9 +177,16 @@ const BYE = new RegExp(
   "i",
 );
 const BYE_AFTER = 3500;
-// Opensky never acts on a target that changed since the picture. That ends the step, not the task: he looks again.
-const RELOOK = /^Paused · (?:The target changed|Waiting for a new screen)/;
-const UNSURE = /No visible change/;
+// What went wrong with a step goes back to the hands, who look again and find another way; it isn't the end of the job.
+// Only Jon's own no, or something only he can fix, is. (12/21: "it completely failed and could not recover.")
+const FINAL =
+  /cancelled|You took control|using the mouse|Another action is pending|Allow Accessibility|No current screen/i;
+const RELOOK = /The target changed|Waiting for a new screen/;
+const STUCK = /had no visible effect/;
+// This many in a row that didn't work, and he says so. From the second on, the hands think longer.
+const TRIES = 5;
+const UNSURE = /No visible change|didn't show up where/;
+const PARTLY = /skipped|n't done/;
 // He used the mouse himself. Bob yields, waits until it's still, looks again and goes on, this many times a job. (12/21:
 // a nudge of the mouse while Bob was thinking ended the whole job.)
 const HANDS_ON = /^Paused · You took control/;
@@ -176,6 +245,7 @@ class BobDuo {
     // What was done so far, for a fresh start: [{said, result}].
     this.past = [];
     this.handsOn = 0;
+    this.size = { w: 1440, h: 900 };
     this.stillFor = callbacks.stillFor ?? STILL;
     this.stillMax = callbacks.stillMax ?? STILL_MAX;
     this.files =
@@ -290,9 +360,10 @@ class BobDuo {
     const line = this.add("him", delta);
     this.heardAt = this.now();
     this.partial?.(line.text.trim());
-    if (this.task && STOP.test(line.text.slice(line.seen))) {
+    // Stopped at the first word. What follows it is what he wants instead ("Wait, make it Saturday"), and stays unseen.
+    if (this.task && !line.halted && STOP.test(line.text.slice(line.seen))) {
+      line.halted = true;
       this.halt("He told you to stop, so you stopped.");
-      line.seen = line.text.length;
     }
     clearTimeout(this.leaving);
     const last = line.text.split(/[.!?]\s*(?=[^\s.!?])/).at(-1);
@@ -309,17 +380,21 @@ class BobDuo {
   fresh() {
     const out = [];
     for (const line of this.lines) {
-      line.now = line.who === "him" && spoken(line.text.slice(line.seen));
+      line.now = this.left(line);
       if (!line.now) continue;
-      out.push(line.text.slice(line.seen).trim());
+      out.push(line.text.slice(line.seen).replace(/^[\s.,;:!?…–—-]+/, ""));
       line.seen = line.text.length;
+      line.halted = false;
     }
-    return out.filter(Boolean).join(" ");
+    return out.filter(Boolean).join(" ").trim();
   }
   unheard() {
-    return this.lines.some(
-      (l) => l.who === "him" && spoken(l.text.slice(l.seen)),
-    );
+    return this.lines.some((l) => this.left(l));
+  }
+  // Words of his that wait for the hands; a bare "stop" that has done its work isn't one.
+  left(line) {
+    const text = line.who === "him" ? line.text.slice(line.seen) : "";
+    return spoken(text) && !(line.halted && ONLY_STOP.test(text));
   }
 
   // ---------- a task ----------
@@ -358,7 +433,7 @@ class BobDuo {
   async begin(typed = false) {
     const controller = new AbortController();
     const { signal } = controller;
-    const task = (this.task = { controller, at: this.now(), relooks: 0 });
+    const task = (this.task = { controller, at: this.now(), missed: 0 });
     let result;
     try {
       // The picture is taken while the last words arrive.
@@ -420,11 +495,13 @@ class BobDuo {
   async look() {
     const url = await this.frame();
     if (!url) throw Error("Cancelled");
+    const size = (this.size = pictureSize(url) || this.size);
     const names = this.observe
-      ? Promise.resolve(this.observe(url)).catch(() => "")
+      ? Promise.resolve(this.observe(url, true, size)).catch(() => "")
       : "";
     const hint = await Promise.race([names, delay(NAMES_WAIT).then(() => "")]);
-    return [...(hint ? [words(hint)] : []), image(url)];
+    const what = `The screen now, ${size.w} pixels wide and ${size.h} high:`;
+    return [words(hint ? `${hint}\n${what}` : what), image(url)];
   }
   // What the hands are told for a new task: the talk they haven't had yet (all of it when they start afresh), so
   // "yes" and "the other one" make sense.
@@ -587,7 +664,8 @@ class BobDuo {
     let end = null;
     this.status("Thinking…");
     await this.ready.catch(() => {});
-    await this.link.hands(this.thread.id, input, signal, (line) => {
+    const effort = task.missed > 1 ? "medium" : undefined;
+    const lines = (line) => {
       if (signal.aborted) return;
       if (line.type === "call") {
         const call = {
@@ -600,7 +678,8 @@ class BobDuo {
         running = running.then(() => this.run(task, call));
         running.catch(() => {});
       } else if (line.type === "done" || line.type === "error") end = line;
-    });
+    };
+    await this.link.hands(this.thread.id, input, signal, lines, effort);
     if (end?.type === "done" && end.id) {
       this.thread.id = end.id;
       this.thread.at = this.now();
@@ -663,17 +742,20 @@ class BobDuo {
       return;
     }
     if (call.name === lookTool.name) {
-      const [x, y] = [args.x, args.y].map((n) =>
+      const [area] = scaled([args], this.size);
+      const [x, y] = [area.x, area.y].map((n) =>
         Math.max(0, Math.min(960, Number(n) || 0)),
       );
       const [w, h] = [
-        [args.w, x],
-        [args.h, y],
+        [area.w, x],
+        [area.h, y],
       ].map(([n, from]) =>
         Math.max(40, Math.min(500, 1000 - from, Number(n) || 300)),
       );
       call.picture = await this.closer({ x, y, w, h });
-      call.output = `Close-up of ${x}–${x + w} across, ${y}–${y + h} down.`;
+      const across = (n) => Math.round((n * this.size.w) / 1000);
+      const down = (n) => Math.round((n * this.size.h) / 1000);
+      call.output = `Close-up of ${across(x)}–${across(x + w)} across, ${down(y)}–${down(y + h)} down in the full picture.`;
       return;
     }
     if (call.name === astraTool.name && this.screenTask) {
@@ -719,20 +801,42 @@ class BobDuo {
     let steps;
     call.look = true;
     try {
-      steps = validate(args?.steps);
+      steps = validate(scaled(args?.steps, this.size));
     } catch (error) {
       call.output = `Not done: ${error.message}. Nothing happened. Try again.`;
       return;
     }
     try {
-      const result = await this.act(steps);
-      call.output = result || "Done.";
+      // Said once is enough, however many steps.
+      call.output = String((await this.act(steps)) || "Done.").replace(
+        /(?:The screen changed\. Check the result in the new image before continuing\.\s*){2,}/,
+        "The screen changed after each step. Check the result in the new image before continuing. ",
+      );
+      const finish = String(args.finish ?? "").trim();
+      // He looks again when the page has reacted and gone quiet, not at the old one. And "done" means the page answered: a
+      // button that only lit up gets another look before he says so.
+      const calm = await this.calm?.();
       if (
-        typeof args.finish === "string" &&
-        args.finish.trim() &&
-        !UNSURE.test(call.output)
+        finish &&
+        !UNSURE.test(call.output) &&
+        !PARTLY.test(call.output) &&
+        calm?.changed !== false
       )
-        call.finish = args.finish.trim();
+        call.finish = finish;
+      else {
+        if (UNSURE.test(call.output) && calm) {
+          if (calm.changed) {
+            const partly = PARTLY.test(call.output);
+            call.output = `It took a moment, then the screen changed.${partly ? " The steps after it weren't done." : ""} Check the new picture before continuing.`;
+            if (finish && !partly) call.finish = finish;
+          } else
+            call.output += ` Still nothing after ${(calm.ms / 1000).toFixed(1)} s.`;
+        }
+      }
+      task.missed =
+        UNSURE.test(call.output) || /^Step 1 /.test(call.output)
+          ? (task.missed || 0) + 1
+          : 0;
     } catch (error) {
       if (task.controller.signal.aborted) return;
       if (HANDS_ON.test(error.message)) {
@@ -741,9 +845,14 @@ class BobDuo {
         if (this.yielded(task, call)) return;
         throw error;
       }
-      if (!RELOOK.test(error.message) || ++task.relooks > 3) throw error;
-      call.output =
-        "The screen had changed, so the rest of those steps weren't done. Look at it again.";
+      task.missed = (task.missed || 0) + 1;
+      if (FINAL.test(error.message) || task.missed >= TRIES) throw error;
+      await this.calm?.();
+      call.output = RELOOK.test(error.message)
+        ? "The screen had changed, so the rest of those steps weren't done. Look at it again."
+        : STUCK.test(error.message)
+          ? "You just did exactly that and nothing visible changed, so it wasn't done again. Look for what happened elsewhere, or try another way: another control, the keyboard, or scrolling to it."
+          : `That step didn't work: ${error.message.replace(/^[^·]*· /, "")} The rest weren't done. Look again and try another way.`;
     }
   }
 
@@ -929,4 +1038,13 @@ class BobDuo {
   }
 }
 
-module.exports = { BobDuo, duoDesktop, NOTE, STOP, ONLY_STOP, BYE };
+module.exports = {
+  BobDuo,
+  duoDesktop,
+  pictureSize,
+  scaled,
+  NOTE,
+  STOP,
+  ONLY_STOP,
+  BYE,
+};

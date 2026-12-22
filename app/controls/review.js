@@ -7,7 +7,8 @@ const {
   nativeImage,
 } = require("electron");
 const { question } = require("./question");
-const { samePatch, sameShapes } = require("./patch");
+const { samePatch, sameShapes, sameAgain } = require("./patch");
+const { SIZE, gray, turned } = require("../calm");
 
 // Compare the same patch of the proposed and current view. This catches a
 // moving target even when the app offers no usable accessibility metadata.
@@ -33,6 +34,30 @@ function region(frame, step, marker) {
   }
   return image.crop({ x, y, width: w, height: h });
 }
+// Two pictures of the same page? A clock or a button that shrank doesn't matter; a new page, a dialog or a menu does.
+function samePage(old, current) {
+  if (!old || !current) return false;
+  if (old === current) return true;
+  const small = (url) =>
+    gray(
+      nativeImage
+        .createFromDataURL(url)
+        .resize({ width: SIZE.w, height: SIZE.h, quality: "good" })
+        .toBitmap(),
+    );
+  return !turned(small(old), small(current));
+}
+// Did anything change right under the pointer, a tick or a dot? Both pictures must show the pointer in the same place.
+function sameSpot(old, current, step) {
+  if (!old || !current || old === current) return true;
+  const at = {};
+  const a = region(old, step, at),
+    b = region(current, step);
+  const { width, height } = a.getSize();
+  const size = b.getSize();
+  if (size.width !== width || size.height !== height) return true;
+  return samePatch(a.toBitmap(), b.toBitmap(), width, [], { at, side: 22 });
+}
 // The pointer's places (0 to 1000 across the screen) in the pictures; shapes: a control that only changed color passes.
 function patchMatches(old, current, step, { pointers = [], shapes } = {}) {
   if (!old || !current) return false;
@@ -55,7 +80,13 @@ function patchMatches(old, current, step, { pointers = [], shapes } = {}) {
     : [];
   return (
     samePatch(first, second, size.width, spots) ||
-    (!!shapes && click && sameShapes(first, second, size.width, at, spots))
+    (!!shapes &&
+      click &&
+      (shapes === "again"
+        ? sameAgain(first, second, size.width, at, spots)
+        : sameShapes(first, second, size.width, at, spots, {
+            nearby: shapes === "close",
+          })))
   );
 }
 
@@ -258,6 +289,8 @@ function approve(
 module.exports = {
   approve,
   patchMatches,
+  sameSpot,
+  samePage,
   reviewing: () => !!pending,
   reviewCount: () => counter,
 };
