@@ -44,6 +44,7 @@ const Live = require("./realtime");
 // Bob on the Mac (this fork): Jon's dashboard is the brain, this app Bob's body at the desk.
 const BobLive = require("./bob-live");
 const { BobAstra } = require("./bob-astra");
+const { BobDuo } = require("./bob-duo");
 const { Hands, pickAstra } = require("./astra");
 const { pair: pairDashboard, BobLink } = require("./bob");
 const { BobUpdates, readBuild } = require("./bob-update");
@@ -214,7 +215,10 @@ const packagedPrograms = (name) =>
 const localWhisper = () => !!whisper && !whisper.incomplete;
 // Bob with Astra on (Jon, 12/17, chose "Astra at the wheel"): Astra hears him, acts and answers in Bob's voice,
 // with Bob's card and tools (app/bob-astra.js). Off: Bob's voice model talks and hands screen work to Astra.
-const astraWheel = () => config.astra === true && config.astraWheel !== false;
+// Bob's quick engine (app/bob-duo.js) comes before Astra when it's on. Never on by default.
+const duo = () => config.duo === true;
+const astraWheel = () =>
+  !duo() && config.astra === true && config.astraWheel !== false;
 function packagedWhisper() {
   if (linux || process.env.OPENSKY_WHISPER_PORT) return;
   const server = new WhisperServer(packagedPrograms("whisper"));
@@ -336,6 +340,7 @@ const guard = new Guard({
       onStop: () => stop(),
       onVisible: (visible) => {
         ui("review", visible);
+        live?.reviewing?.(visible);
         visibility.review(visible);
       },
       onShortcut: () => {
@@ -569,6 +574,7 @@ function change(name, value) {
       "voice",
       "astra",
       "astraWheel",
+      "duo",
     ].includes(name)
   )
     stop();
@@ -709,6 +715,7 @@ function settings() {
     quickTurns: !!config.quickTurns,
     astra: config.astra === true,
     astraWheel: config.astraWheel !== false,
+    duo: duo(),
     // Astra at the wheel hears him through this Mac's speech recognizer.
     localWhisper: localWhisper(),
     packagedVoice: !!whisper,
@@ -722,6 +729,7 @@ function settings() {
 }
 function hearsDirectly() {
   const id = provider();
+  if (id === "bob" && duo()) return true;
   if (id === "bob" && astraWheel()) return !localWhisper();
   return (
     isLive(id) ||
@@ -1075,7 +1083,8 @@ async function show() {
   bar.focus();
   ui("focus");
   // Bob's next session is asked for now, so it's ready when Jon speaks.
-  if (provider() === "bob" && config.bobSecret && astraWheel()) warmUp();
+  if (provider() === "bob" && config.bobSecret && (duo() || astraWheel()))
+    warmUp();
   else if (provider() === "bob" && config.bobSecret) {
     try {
       BobLive.prewarm({
@@ -1275,7 +1284,7 @@ async function media(kind, arg) {
   if (compositor && kind !== "record") {
     let img = await capture();
     const { width, height } = img.getSize();
-    if (kind === "crop") {
+    if (kind === "crop" || kind === "closer") {
       const x = Math.floor((width * arg.x) / 1000),
         y = Math.floor((height * arg.y) / 1000);
       return img
@@ -1717,7 +1726,7 @@ function connect() {
     openai: OpenAI,
     google: Google,
     api: Live,
-    bob: astraWheel() ? BobAstra : BobLive,
+    bob: duo() ? BobDuo : astraWheel() ? BobAstra : BobLive,
     gemini: Gemini,
     routerlive: Gemini,
     here: LocalVision,
@@ -1765,6 +1774,21 @@ function connect() {
     speakFile: (audio) => ui("speakFile", audio),
     hush: () => ui("hush"),
     standBy: () => stop(),
+    // The quick engine: its live connection is in the bar, where the microphone and the screen are.
+    ...(mode === "bob" && duo()
+      ? {
+          peer: (message) => ui("peer", message),
+          closer: (area) => media("closer", area),
+          idle: () => {
+            guard.reset(numbers.active);
+            visibility?.restore();
+            disarm();
+            busy = false;
+            ui("busy", false);
+            presence?.setToolTip(voice ? listeningTip() : "Opensky");
+          },
+        }
+      : {}),
     // A turn that couldn't finish: while he's talking, the conversation stays and listens, so he can say what to do
     // instead (Jon, 12/17: "I couldn't follow up and say, 'You opened an audio file instead of the image'").
     paused: (message) => {
@@ -1833,6 +1857,7 @@ function connect() {
   };
   // Bob with Astra: one Astra for the app, kept warm between conversations (Jon, 12/17: a delay before anything
   // happened), doing the screen work he hands it. app/astra.js gives it a fresh thread after a quiet spell.
+  // The quick engine keeps it for the hard jobs.
   if (mode === "bob" && config.astra === true && !astraWheel()) {
     const hands = (astraHands ??= new Hands(callbacks));
     callbacks.hands = hands;
@@ -1987,8 +2012,20 @@ async function startListening(requested, automatic) {
   ui("busy", false);
   presence?.setToolTip(listeningTip());
   watchEscape();
-  return { capture: !compositor, rate: client.rate || 24000 };
+  return {
+    capture: !compositor,
+    rate: client.rate || 24000,
+    live: typeof client.offer === "function",
+  };
 }
+// The quick engine's live connection: the bar's offer goes out through the dashboard, and what GPT-Live says comes in.
+ipcMain.handle("offer", async (event, sdp) => {
+  if (event.sender !== bar?.webContents || typeof sdp !== "string") return;
+  return live?.offer?.(sdp);
+});
+ipcMain.on("peer", (event, kind, data) => {
+  if (event.sender === bar?.webContents) live?.peerEvent?.(kind, data);
+});
 // Prepare the local CLI during typing (and, for Astra at the wheel, when the bar shows). No microphone, frames or
 // prompt are sent.
 ipcMain.on("warm", () => warmUp());
@@ -1996,7 +2033,10 @@ function warmUp() {
   if (
     waylandOnly ||
     !configured() ||
-    !(provider() === "chatgpt" || (provider() === "bob" && astraWheel())) ||
+    !(
+      provider() === "chatgpt" ||
+      (provider() === "bob" && (duo() || astraWheel()))
+    ) ||
     live ||
     busy ||
     voice
@@ -2382,11 +2422,14 @@ else
     }
     const toggle = () => {
       if (!bar.isVisible() && setup?.pressed()) return;
-      if (bar.isVisible() && bar.isFocused()) {
+      // The quick engine: the shortcut starts him listening, and pressed again, stops him.
+      const quick = provider() === "bob" && config.bobSecret && duo();
+      if (bar.isVisible() && (bar.isFocused() || (quick && voice))) {
         stop();
         bar.hide();
       } else {
         open();
+        if (quick && config.voice !== false && !busy) ui("listen");
       }
     };
     hotkey = new Hotkey(globalShortcut, toggle);

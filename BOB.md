@@ -42,6 +42,29 @@ did, then Bob looks at the screen and tells Jon.
 - Talking (or typing) stops Bob and Astra together. If Astra fails, Bob hears why; a missing sign-in brings the
   offer back next time the bar opens.
 
+## New engine (test)
+
+Off unless Jon turns on **New engine (test)** in Preferences → Voice; off, Bob is exactly as above. Jon, 12/21, on
+beating OpenAI's Skydive: "Build and race it." Two models work at once, both through the dashboard, which keeps the
+OpenAI key:
+
+- **Voice, ears and eyes: GPT-Live 1.2.** The bar holds one WebRTC connection: his microphone and, once the
+  conversation has started, his screen as video (5 pictures a second, 1600 px) go up; Bob's voice comes down. It talks
+  and listens at once and answers from what it sees.
+- **Hands: GPT-6.1 Terra.** When GPT-Live hands something over, the app sends the words, a sharp picture and the list of
+  controls to the dashboard and gets steps back. They run here with Opensky's own hands: the same guard, the same
+  questions before anything that sends, buys, deletes or agrees, Esc to stop. A step runs as soon as it's complete; the
+  last batch can end the task without another look when nothing's left to check. `look_closer` reads small text from a
+  full-sharpness crop. With Astra connected, `ask_astra` hands over the hard jobs.
+- **The shortcut starts him listening**, and pressed again stops him. What Jon says while it connects is kept and sent a
+  little fast until it's caught up.
+- What Jon adds while Bob works goes with the next picture. "Stop", "wait" or "never mind" stops at once, as does taking
+  the mouse. Instant commands ("scroll down") still need no model.
+- **When it isn't watching:** before the conversation starts, during a question on screen (the microphone is muted
+  too), after 45 quiet seconds (GPT-Live pauses), and after 60 quiet seconds, when Bob stops listening altogether. While
+  on, his voice and screen go to OpenAI and are not stored there. About $4 an hour on his API account.
+- Timings go to the dashboard's log as `[face] mac: duo …` and `[face] mac hands …`, never words.
+
 ## Files
 
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
@@ -56,6 +79,7 @@ did, then Bob looks at the screen and tells Jon.
   Astra per conversation, one task at a time) and the `screen` tool.
 - `app/bar.js`: plays Bob's voice (24 kHz pieces) and stops it when you talk.
 - `app/bob-astra.js`: Astra at the wheel (`test/bob-astra.test.js`).
+- `app/bob-duo.js`: the new engine (`test/bob-duo.test.js`); its live connection is in `app/bar.js` (`openPeer`).
 - `app/mac-actions.js`: `open_on_mac` and `find_files`, the instant hands (`test/mac-actions.test.js`).
 - `app/bob-update.js`: Bob.app updating himself from his folder (`test/bob-update.test.js`).
 - `bob-builder.json` and `scripts/bob-app.sh`: Bob.app (`com.jvargas.bob`), built on the Mac and put in Applications.

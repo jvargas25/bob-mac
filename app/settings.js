@@ -328,10 +328,23 @@ const pages = {
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
         ),
+      // Bob's quick engine, being raced against today's (Jon, 12/21: "Build and race it").
+      prefs.provider === "bob" &&
+        toggles(
+          tr("New engine (test)"),
+          tr(
+            prefs.duo
+              ? "Press your shortcut and talk. Bob watches your screen live while a fast model does the clicking. Your voice and screen go to OpenAI while he listens, about $4 an hour on your API account. He stops after a quiet minute."
+              : "Off: Bob works as he does today.",
+          ),
+          prefs.duo,
+          attempt((on) => set("duo", on)),
+        ),
       // Bob on the Mac (Jon, 12/17: "make number 2 a setting"): when Bob takes his turn. Applies from the next
       // conversation.
       prefs.voice &&
         prefs.provider === "bob" &&
+        !prefs.duo &&
         toggles(
           tr("Answer quickly"),
           tr(

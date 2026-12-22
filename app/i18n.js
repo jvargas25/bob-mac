@@ -1,4 +1,8 @@
 const korean = {
+  "New engine (test)": "새 엔진(테스트)",
+  "Press your shortcut and talk. Bob watches your screen live while a fast model does the clicking. Your voice and screen go to OpenAI while he listens, about $4 an hour on your API account. He stops after a quiet minute.":
+    "단축키를 누르고 말하세요. Bob이 화면을 실시간으로 보고, 빠른 모델이 클릭합니다. Bob이 듣는 동안 음성과 화면이 OpenAI로 전송되며 API 계정에 시간당 약 $4가 청구됩니다. 1분 동안 조용하면 멈춥니다.",
+  "Off: Bob works as he does today.": "꺼짐: Bob이 지금처럼 작동합니다.",
   "Astra at the wheel": "Astra가 직접 조작",
   "Astra hears you, acts on your screen and answers in Bob’s voice, with Bob’s notes and tools. Fastest.":
     "Astra가 듣고 화면을 조작하며 Bob의 목소리로 답합니다. Bob의 노트와 도구도 씁니다. 가장 빠릅니다.",
@@ -805,6 +809,10 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "New engine (test)": "新引擎（测试）",
+  "Press your shortcut and talk. Bob watches your screen live while a fast model does the clicking. Your voice and screen go to OpenAI while he listens, about $4 an hour on your API account. He stops after a quiet minute.":
+    "按下快捷键后直接说话。Bob 会实时查看你的屏幕，由快速模型负责点击。Bob 聆听时，你的语音和屏幕会发送给 OpenAI，API 账户每小时约 $4。安静一分钟后会停止。",
+  "Off: Bob works as he does today.": "关闭：Bob 照常工作。",
   "Astra at the wheel": "由 Astra 主导",
   "Astra hears you, acts on your screen and answers in Bob’s voice, with Bob’s notes and tools. Fastest.":
     "Astra 听你说话、操作屏幕，并用 Bob 的声音回答，还能用 Bob 的笔记和工具。最快。",
@@ -1616,6 +1624,10 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "New engine (test)": "新引擎（測試）",
+  "Press your shortcut and talk. Bob watches your screen live while a fast model does the clicking. Your voice and screen go to OpenAI while he listens, about $4 an hour on your API account. He stops after a quiet minute.":
+    "按下快速鍵後直接說話。Bob 會即時查看你的螢幕，由快速模型負責點擊。Bob 聆聽時，你的語音和螢幕會傳送給 OpenAI，API 帳戶每小時約 $4。安靜一分鐘後會停止。",
+  "Off: Bob works as he does today.": "關閉：Bob 照常運作。",
   "Astra at the wheel": "由 Astra 主導",
   "Astra hears you, acts on your screen and answers in Bob’s voice, with Bob’s notes and tools. Fastest.":
     "Astra 聽你說話、操作螢幕，並用 Bob 的聲音回答，還能用 Bob 的筆記和工具。最快。",

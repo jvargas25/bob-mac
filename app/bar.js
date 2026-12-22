@@ -299,6 +299,7 @@ function releaseDisplay() {
   opening = null;
 }
 function reset() {
+  closePeer();
   release();
   clearTimeout(audioTimer);
   context?.close();
@@ -356,15 +357,19 @@ async function startVoice(automatic) {
       audioReady = true;
       refresh();
     }
-    wave.set(loudness(data));
+    const level = loudness(data);
+    wave.set(level);
+    if (peer && level > TALKING) peer.spoke ??= context.currentTime - 0.3;
     sky.send("audio", data);
   };
-  context
-    .createMediaStreamSource(stream)
-    .connect(processor)
-    .connect(context.destination);
+  const source = context.createMediaStreamSource(stream);
+  source.connect(processor).connect(context.destination);
   await context.resume();
-  if (v === version && session.capture) await capture();
+  if (v !== version) return;
+  // The quick engine: his voice (and then his screen) go straight to GPT-Live from here.
+  const joined = session.live && openPeer(source, v);
+  if (session.capture) await capture();
+  await joined;
 }
 $("command").onsubmit = async (e) => {
   e.preventDefault();
@@ -435,6 +440,126 @@ function capture() {
   })();
   return opening;
 }
+// Bob's quick engine (app/bob-duo.js): one WebRTC connection to GPT-Live. His microphone and, once it has started,
+// his screen as video go up; Bob's voice comes down; events travel on its data channel, to and from the main process.
+let peer = null;
+// Connecting takes a moment, and he's already talking. His words wait here and go out a little fast until caught up.
+const HELD = 10;
+const CATCH_UP = 0.6;
+// Above a quiet room (app/wave.js loudness): he's started talking.
+const TALKING = 0.2;
+// GPT-Live looks at a few pictures a second, resized: enough to follow along. Small text is read from a sharp picture.
+const WATCH = { side: 1600, frames: 5, bits: 3_000_000 };
+function openMic(p, held) {
+  const t = p.context.currentTime;
+  p.gain.gain.cancelScheduledValues(t);
+  p.delay.delayTime.cancelScheduledValues(t);
+  p.delay.delayTime.setValueAtTime(held, t);
+  p.delay.delayTime.linearRampToValueAtTime(0, t + held / CATCH_UP);
+  p.gain.gain.setValueAtTime(1, t);
+}
+function gathered(pc) {
+  if (pc.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, 1000);
+    pc.addEventListener("icegatheringstatechange", () => {
+      if (pc.iceGatheringState !== "complete") return;
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+async function openPeer(source, v) {
+  const pc = new RTCPeerConnection();
+  const p = (peer = { pc, context, screen: null });
+  p.gain = new GainNode(context, { gain: 0 });
+  p.delay = new DelayNode(context, { maxDelayTime: HELD });
+  const out = context.createMediaStreamDestination();
+  source.connect(p.delay).connect(p.gain).connect(out);
+  pc.addTrack(out.stream.getAudioTracks()[0], out.stream);
+  // Agreed on now, empty until GPT-Live has started. It takes H.264.
+  p.video = pc.addTransceiver("video", { direction: "sendonly" });
+  const codecs = RTCRtpSender.getCapabilities("video")?.codecs || [];
+  const h264 = codecs.filter((c) => /h264/i.test(c.mimeType));
+  if (h264.length)
+    p.video.setCodecPreferences([
+      ...h264,
+      ...codecs.filter((c) => !h264.includes(c)),
+    ]);
+  p.audio = new Audio();
+  pc.ontrack = ({ track, streams }) => {
+    p.audio.srcObject = streams[0] || new MediaStream([track]);
+    p.audio.play().catch(() => {});
+  };
+  p.channel = pc.createDataChannel("oai-events");
+  p.channel.onmessage = ({ data }) => {
+    if (p !== peer || typeof data !== "string") return;
+    if (!p.started && data.includes('"session.started"')) {
+      p.started = true;
+      // Only from his first word on, so there's nothing to catch up on when he waited.
+      const from = p.context.currentTime - (p.spoke ?? p.context.currentTime);
+      if (!p.muted) openMic(p, Math.min(HELD, from));
+    }
+    sky.send("peer", "event", data);
+  };
+  const lost = () => p === peer && sky.send("peer", "lost");
+  p.channel.onclose = lost;
+  pc.onconnectionstatechange = () => pc.connectionState === "failed" && lost();
+  await pc.setLocalDescription(await pc.createOffer());
+  await gathered(pc);
+  if (p !== peer) return;
+  const sdp = await sky.invoke("offer", pc.localDescription.sdp);
+  if (p !== peer || v !== version) return;
+  if (!sdp) throw Error("Bob’s voice didn’t start. Try again.");
+  await pc.setRemoteDescription({ type: "answer", sdp });
+}
+// His screen as video, only while GPT-Live is listening.
+async function watch(p, on) {
+  if (!on) {
+    p.screen?.stop();
+    p.screen = null;
+    return p.video.sender.replaceTrack(null);
+  }
+  if (p.screen) return;
+  await capture();
+  if (p !== peer || !display || p.screen) return;
+  const track = (p.screen = display.getVideoTracks()[0].clone());
+  track.contentHint = "detail";
+  await p.video.sender.replaceTrack(track);
+  const params = p.video.sender.getParameters();
+  const side = Math.max(video.videoWidth, video.videoHeight);
+  for (const encoding of params.encodings || [])
+    Object.assign(encoding, {
+      maxFramerate: WATCH.frames,
+      maxBitrate: WATCH.bits,
+      scaleResolutionDownBy: Math.max(1, side / WATCH.side),
+    });
+  await p.video.sender.setParameters(params);
+}
+function peerCommand(message) {
+  const p = peer;
+  if (!p || !message) return;
+  if (message.send && p.channel.readyState === "open")
+    p.channel.send(JSON.stringify(message.send));
+  if (typeof message.watch === "boolean")
+    watch(p, message.watch).catch(() => {});
+  // A question is on his screen: what he says to it stays on this Mac.
+  if (typeof message.mic === "boolean") {
+    p.muted = !message.mic;
+    if (p.muted) p.gain.gain.value = 0;
+    else if (p.started) openMic(p, 0);
+  }
+  if (message.close) closePeer();
+}
+function closePeer() {
+  const p = peer;
+  peer = null;
+  if (!p) return;
+  p.screen?.stop();
+  p.audio?.pause();
+  if (p.audio) p.audio.srcObject = null;
+  p.pc.close();
+}
 const frameCanvas = document.createElement("canvas");
 async function media(kind, arg, fresh = false) {
   if (fresh) {
@@ -465,9 +590,11 @@ async function media(kind, arg, fresh = false) {
     return blob.arrayBuffer();
   }
   const { videoWidth: w, videoHeight: h } = video;
-  const c = kind === "crop" ? document.createElement("canvas") : frameCanvas;
-  const r = kind === "crop" ? arg : { x: 0, y: 0, w: 1000, h: 1000 };
-  const scale = kind === "crop" ? 1 : Math.min(1, 1440 / Math.max(w, h));
+  // closer: part of the screen at full sharpness for the quick engine, smaller than a saved screenshot (crop).
+  const part = kind === "crop" || kind === "closer";
+  const c = part ? document.createElement("canvas") : frameCanvas;
+  const r = part ? arg : { x: 0, y: 0, w: 1000, h: 1000 };
+  const scale = part ? 1 : Math.min(1, 1440 / Math.max(w, h));
   const width = Math.max(1, Math.round(((w * r.w) / 1000) * scale));
   const height = Math.max(1, Math.round(((h * r.h) / 1000) * scale));
   if (c.width !== width) c.width = width;
@@ -483,7 +610,9 @@ async function media(kind, arg, fresh = false) {
     c.width,
     c.height,
   );
-  return kind === "crop" ? c.toDataURL() : c.toDataURL("image/jpeg", 0.78);
+  return kind === "crop"
+    ? c.toDataURL()
+    : c.toDataURL("image/jpeg", part ? 0.85 : 0.78);
 }
 function record(seconds) {
   const started = performance.now();
@@ -569,6 +698,9 @@ sky.on("ui", async (name, data) => {
       break;
     case "hush":
       hush();
+      break;
+    case "peer":
+      peerCommand(data);
       break;
     case "prefs":
       applyPrefs(data);

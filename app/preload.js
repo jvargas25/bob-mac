@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("sky", {
         "command",
         "next",
         "warm",
+        "peer",
       ].includes(name)
     )
       ipc.send(name, ...args);
@@ -23,6 +24,7 @@ contextBridge.exposeInMainWorld("sky", {
     if (
       [
         "voice",
+        "offer",
         "settings",
         "set",
         "connect",

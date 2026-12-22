@@ -500,3 +500,4 @@ module.exports = BobLive;
 module.exports.prewarm = prewarm;
 module.exports.DESKTOP_NOTE = DESKTOP_NOTE;
 module.exports.SCREEN_NOTE = SCREEN_NOTE;
+module.exports.QUICK_NOTE = QUICK_NOTE;

@@ -75,6 +75,46 @@ class BobLink {
   agent(signal) {
     return this.call("POST", "/api/face/agent", {}, signal);
   }
+  // The quick engine (app/bob-duo.js): the microphone's and screen's WebRTC offer, answered by GPT-Live through the
+  // dashboard.
+  live(sdp, signal) {
+    return this.call("POST", "/api/face/live", { sdp }, signal);
+  }
+  // The quick engine's hands: Bob's card and tools loaded on the dashboard's open connection to the fast model.
+  handsStart(tools, instructions, signal) {
+    return this.call(
+      "POST",
+      "/api/face/hands/start",
+      { client_tools: tools, client_instructions: instructions },
+      signal,
+    );
+  }
+  // One step of the hands. Its lines (text, call, then done or error) go to onLine as they come.
+  async hands(previous, input, signal, onLine) {
+    const res = await this.fetch(this.base + "/api/face/hands", {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + this.token,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ previous, input }),
+      signal,
+    });
+    // The dashboard restarted since the hands were started: same as a lost thread.
+    if (res.status === 409) return onLine({ type: "error", code: "restart" });
+    if (!res.ok || !res.body) await reply(res);
+    let buffer = "";
+    const decoder = new TextDecoder();
+    for await (const chunk of res.body) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let end;
+      while ((end = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, end).trim();
+        buffer = buffer.slice(end + 1);
+        if (line) onLine(JSON.parse(line));
+      }
+    }
+  }
   // A reply in Bob's voice: the dashboard's audio (WAV or MP3), as base64 for the bar to play.
   async speak(text) {
     const res = await this.fetch(this.base + "/api/face/speak", {

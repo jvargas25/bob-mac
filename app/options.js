@@ -17,6 +17,8 @@ const options = {
   astra: flag,
   // With Astra on: Astra at the wheel (hears, acts, answers in Bob's voice), or Bob's voice model with Astra's hands.
   astraWheel: flag,
+  // Bob's quick engine (app/bob-duo.js): GPT-Live sees and talks, GPT-6.1 Terra is the hands. Off unless he turns it on.
+  duo: flag,
   // Bob.app updates himself from his folder (app/bob-update.js).
   bobUpdates: flag,
   reviewMode: (value) => ["matters", "all", "never"].includes(value),
