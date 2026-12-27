@@ -6,6 +6,15 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+// "My browser" (Jon, 12/27: Bob opened Chrome; "he had to correct me and ask me to close Chrome"). Comet when it's on this
+// Mac, that's the one he uses; else the one macOS opens links with.
+function hisBrowser({ exists = fs.existsSync, standard = () => "" } = {}) {
+  if (exists("/Applications/Comet.app")) return "Comet";
+  const name = String(standard() || "").replace(/\.app$/, "");
+  return /^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,59}$/u.test(name) ? name : "";
+}
+const BROWSER = /^(?:(?:my|his|the|a|your|web|default|internet) )*browser$/i;
+
 const openTool = {
   type: "function",
   name: "open_on_mac",
@@ -17,7 +26,8 @@ const openTool = {
       apps: {
         type: "array",
         items: { type: "string" },
-        description: "App names, e.g. Finder, Notes, Google Chrome.",
+        description:
+          'App names, e.g. Finder, Notes. "browser" is the one he uses; name another only when he does.',
       },
       urls: {
         type: "array",
@@ -114,9 +124,11 @@ function place(name, home = os.homedir()) {
 
 async function openOnMac(
   args = {},
-  { exec = run, exists = fs.existsSync, home } = {},
+  { exec = run, exists = fs.existsSync, home, browser = "" } = {},
 ) {
-  const apps = list(args.apps, 6);
+  const apps = list(args.apps, 6).map((a) =>
+    BROWSER.test(a) ? browser || "Safari" : a,
+  );
   const urls = list(args.urls, 12);
   const folders = list(args.folders, 4);
   if (!apps.length && !urls.length && !folders.length)
@@ -148,7 +160,14 @@ async function openOnMac(
   }
   if (pages.length)
     try {
-      await exec("/usr/bin/open", pages);
+      // In the browser he uses, or the one he just named; macOS may have another for links.
+      const named = apps.find((a) =>
+        /^(?:google chrome|chrome|safari|firefox|arc|brave(?: browser)?|microsoft edge|edge|comet|opera|vivaldi|dia|orion)$/i.test(
+          a,
+        ),
+      );
+      const where = named || browser;
+      await exec("/usr/bin/open", where ? ["-a", where, ...pages] : pages);
       done.push(
         pages.length === 1 ? "1 page" : `${pages.length} pages as tabs`,
       );
@@ -325,6 +344,7 @@ async function runMac(name, args, options) {
 }
 
 module.exports = {
+  hisBrowser,
   openTool,
   filesTool,
   openOnMac,

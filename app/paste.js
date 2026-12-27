@@ -119,4 +119,4 @@ async function paste(
   }
   if (!restored) throw Error("Couldn’t put your clipboard back.");
 }
-module.exports = { paste, MARK };
+module.exports = { paste, save, MARK };

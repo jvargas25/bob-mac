@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const {
+  hisBrowser,
   openOnMac,
   findFiles,
   fileQuery,
@@ -129,5 +130,35 @@ test("photos from the last day in Downloads: a Finder search window, and what's 
   assert.match(
     await findFiles({ folder: "/etc" }, { exec, home: HOME }),
     /isn't one I can search/,
+  );
+});
+
+test("his browser is Comet when he has it, and pages go there; another only when he names it", async () => {
+  assert.equal(hisBrowser({ exists: () => true }), "Comet");
+  const standard = () => "Google Chrome.app";
+  assert.equal(
+    hisBrowser({ exists: () => false, standard }),
+    "Google Chrome",
+    "else the one macOS uses",
+  );
+  assert.equal(
+    hisBrowser({ exists: () => false, standard: () => "-x; rm" }),
+    "",
+  );
+  const open = async (args) => {
+    const { ran, exec } = recorder();
+    await openOnMac(args, { exec, browser: "Comet" });
+    return ran.map((r) => r.slice(1));
+  };
+  assert.deepEqual(await open({ apps: ["my browser"] }), [["-a", "Comet"]]);
+  assert.deepEqual(await open({ urls: ["amazon.com/s?k=socks"] }), [
+    ["-a", "Comet", "https://amazon.com/s?k=socks"],
+  ]);
+  assert.deepEqual(
+    await open({ apps: ["Google Chrome"], urls: ["example.com"] }),
+    [
+      ["-a", "Google Chrome"],
+      ["-a", "Google Chrome", "https://example.com/"],
+    ],
   );
 });

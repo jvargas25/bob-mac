@@ -708,6 +708,50 @@ test("a tick the pointer half covers is a change", async () => {
   await guard.recheck(before, click);
   assert.match(await guard.after(click, true), /The screen changed/);
 });
+test("a page that keeps changing somewhere else doesn't cost him the click", async () => {
+  // An ad turns over, pictures come in: never the same page twice.
+  const restless = {
+    ...quick,
+    patchMatches: () => true,
+    samePage: () => false,
+    snapshot: () => view(),
+    screen: Array(12).fill("moving"),
+  };
+  const press = async (more, snapshot) => {
+    const { guard } = setup({
+      ...restless,
+      ...more,
+      ...(snapshot ? { snapshot } : {}),
+    });
+    await guard.observe("before");
+    return guard.before({ ...click, x: 120 }, noop, { page: "check" });
+  };
+  await assert.rejects(
+    press({ sameNear: () => false }, () => view({ ...button, x: 900 })),
+    /changed/,
+  );
+  await press({ sameNear: () => true }, () => view({ ...button, x: 900 }));
+  // It moves right there too, but the app says it's the very same button, the only one of that name.
+  const on = async (controls) => {
+    const { guard } = setup({
+      ...restless,
+      sameNear: () => false,
+      snapshot: () => view(...controls),
+    });
+    await guard.observe("before");
+    return guard.before(click, noop, { page: "check" });
+  };
+  await on([button]);
+  await assert.rejects(
+    on([button, { ...button, id: "b2", y: 700 }]),
+    /changed/,
+  );
+  // Links opened one after the other in tabs beside this page.
+  const { guard } = setup(restless);
+  await guard.observe("before");
+  assert.equal(await guard.stillThere(click, false, [], true), true);
+  assert.equal(await guard.stillThere(click), false);
+});
 test("the names on the controls come in the picture's pixels when he aims in those", async () => {
   const { guard } = setup();
   assert.match(

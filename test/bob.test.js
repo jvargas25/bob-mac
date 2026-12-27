@@ -202,12 +202,16 @@ test("handing a job over and taking one", async () => {
           };
     },
   });
-  await link.handoff("Book it", "He wants 7 PM.");
+  await link.handoff("Book it", "He wants 7 PM.", ["Book the 7 PM"]);
   assert.deepEqual(await link.take("a/b"), { job: "Book it" });
   await link.take("h2", "his Mac is locked");
   await assert.rejects(link.handoff("Book it", ""), /isn’t reachable/);
   assert.deepEqual(calls.slice(0, 3), [
-    ["POST", "/api/face/handoff", { job: "Book it", brief: "He wants 7 PM." }],
+    [
+      "POST",
+      "/api/face/handoff",
+      { job: "Book it", brief: "He wants 7 PM.", said: ["Book the 7 PM"] },
+    ],
     ["POST", "/api/face/handoff/a%2Fb/take", {}],
     ["POST", "/api/face/handoff/h2/take", { refuse: "his Mac is locked" }],
   ]);

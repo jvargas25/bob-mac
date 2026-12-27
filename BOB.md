@@ -157,12 +157,36 @@ finishing and sending it. Also, I don't like the permission dialogues. I don't w
   text longer than that stopped itself. `ownKeys` in `app/input-guard.js` compares the system's count of key presses with
   Bob's own, so only one more than his is Jon. A nudge of the mouse doesn't stop words going in either (a click does, so
   they can't land somewhere else), and if he is stopped, he goes on from the words that are in. The log says why: `duo did type: stopped, a key was
-  pressed, 60 characters in`. The practice desktop types a text in one go and never saw this: to test typing, make it type in
+pressed, 60 characters in`. The practice desktop types a text in one go and never saw this: to test typing, make it type in
   pieces and see its own keys.
 - **A page that moves by itself** (a film, an answer being written in a chat) is noticed while he thinks (`moves` in
   `app/calm.js`), so its changing doesn't stop his keys.
 - **What he opened or made** goes along with every job, so "close the tabs you made" means those and no others. That list,
   what was done and the last of the talk carry over to the next conversation for two hours, in memory only.
+
+### In his browser
+
+Jon, 12/27, 1:17 AM, after "search Amazon for socks, open the top five in tabs, scroll each to the reviews, recommend the
+best": Chrome opened instead of Comet, the list didn't scroll, tabs and reviews were hard to reach, and Bob answered with one
+Nike review. The log: every scroll "stopped, the pointer moved", a dozen clicks "the screen had changed".
+
+- **Scrolling.** A Mac moves the pointer a moment after it's told to. A click waited for that, a scroll didn't, and took the old
+  place for Jon's hand. Now both wait until the pointer has arrived.
+- **A page that never rests** (an ad, pictures coming in) no longer costs him the click: it's enough that it looks the same
+  around the button (`sameNear`), or that the app says it's the very same control and the only one of that name. Scrolling,
+  waiting and the keys that go to a tab or move the page don't look at the page at all.
+- **Links one after the other** with hold primary (a tab each) are clicked in one go: they change nothing on this page.
+- **`read_page`** (`app/read-page.js`): the whole text of the page, reviews far below included, by select all and copy; his
+  clipboard is put back. With `tabs` it goes through the tabs to the right as well. The page stays highlighted until someone
+  clicks in it. The log says `duo read 5 in 2189 ms, 10285 characters`, never what.
+- **His browser** is Comet when it's on this Mac, else the one macOS opens links with (`hisBrowser`).
+- **A check whether he's human** is Jon's: Bob leaves that tab, goes on, and says which one needs him.
+- **What's missing comes first**: "I've read three of the five; two still want a check from you."
+
+The same job on a practice shop (ten socks, an ad that turns over, reviews 4,000 pixels down), on a copy of the app that
+behaves like a Mac (types in pieces, the pointer arrives late): Before: 14 looks and
+30.8 s; after: 4 looks and 12.3 s. With one page asking whether he's human: "I read four of the five; Bombora needs you to
+complete a human check."
 
 ### Handing a job to the phone, and back
 

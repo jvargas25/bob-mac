@@ -112,6 +112,7 @@ const {
   patchMatches,
   sameSpot,
   samePage,
+  sameNear,
   recolored,
   reviewing,
   reviewCount,
@@ -119,6 +120,8 @@ const {
 const { patience } = require("./calm");
 const ahead = require("./ahead");
 const { paste } = require("./paste");
+const { readPage } = require("./read-page");
+const { hisBrowser, runMac } = require("./mac-actions");
 const { portalDisplay, portalSource } = require("./gnome");
 const { Login, LOGIN_FLAG } = require("./login");
 const {
@@ -396,6 +399,7 @@ const guard = new Guard({
   patchMatches,
   sameSpot,
   samePage,
+  sameNear,
   recolored,
 });
 // People who set up an earlier version keep the questions they chose then.
@@ -1447,6 +1451,45 @@ async function openProgram(name) {
     });
   else await shell.openExternal(target);
 }
+const browser = () =>
+  mac
+    ? hisBrowser({
+        standard: () => app.getApplicationNameForProtocol("https://"),
+      })
+    : "";
+// The text of the page in front, or of several tabs (app/read-page.js). Only keys that select and copy, and only while the
+// keyboard isn't his.
+async function readWholePages(args, signal) {
+  if (executing === epoch || reviewing())
+    throw Error("another action is pending");
+  const token = (executing = epoch);
+  disarm();
+  const held = () => {
+    signal?.throwIfAborted();
+    if (token !== epoch) throw Error("Cancelled");
+    if (bar.isFocused() || driver.typing())
+      throw Error("he was using the keyboard");
+  };
+  try {
+    held();
+    return await readPage(args, {
+      clipboard,
+      ClipboardItem,
+      signal,
+      press: async (keys) => {
+        held();
+        await driver.press(keys, signal);
+      },
+      settle: async () => {
+        await media("glance");
+        didAt = performance.now();
+        await calmed({ action: "press", text: "ctrl+tab" });
+      },
+    });
+  } finally {
+    if (executing === token) executing = undefined;
+  }
+}
 // What the bar says while something happens. Never the words being typed.
 function doing({ action, text }) {
   if (action === "open")
@@ -1552,6 +1595,9 @@ async function onScreen(name, signal) {
   const read = await readWords(await media("frame"), signal, true);
   return read ? findPhrase(read.words, name, read.width, read.height) : null;
 }
+// These go to a tab or move the page, whatever is on it now. The page having changed meanwhile is no reason not to.
+const MOVES_ON =
+  /^(?:pageup|pagedown|escape|primary\+(?:[0-9tlfr=-]|\[|\]|shift\+(?:t|\[|\]))|ctrl\+(?:shift\+)?tab)$/i;
 // Select all, copy, paste, undo and the like open nothing.
 const EDITS = /^primary\+[acvxzbiu]$/i;
 async function execute(steps, localOnly, resolveStep, careful = false) {
@@ -1672,7 +1718,15 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       if (a.includes("click") && !ticked && !(earlier === "type" && field))
         await calmed(didLast, earlier.includes("click") ? 300 : undefined);
       if (token !== epoch) throw Error("Cancelled");
-      if (a.includes("click") && !(await guard.stillThere(s, again, typed))) {
+      // A click that opened a tab beside this one changed nothing here; nor did waiting.
+      const beside =
+        earlier === "wait" ||
+        (earlier.includes("click") &&
+          /primary|meta|ctrl/i.test(steps[index - 1].hold || ""));
+      if (
+        a.includes("click") &&
+        !(await guard.stillThere(s, again, typed, beside))
+      ) {
         const rest = steps.length - index;
         return `${result} Step ${index + 1} wasn't done: the page changed, or something opened, since you chose it.${rest > 1 ? ` The ${rest - 1} after it weren't done either.` : ""} Choose again from the new picture.`.trim();
       }
@@ -1734,7 +1788,13 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       ? {}
       : await guard.before(s, check, {
           requireReview: !!resolveStep,
-          page: careful && (suggests ? "skip" : "check"),
+          page:
+            careful &&
+            (suggests ||
+            ["wait", "scroll", "move"].includes(a) ||
+            (a === "press" && MOVES_ON.test(s.text.trim()))
+              ? "skip"
+              : "check"),
         });
     if (token !== epoch) throw Error("Cancelled");
     const verify = async () => {
@@ -1860,6 +1920,14 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
         );
         if (frames > 1) await delay(12);
       }
+      // A Mac moves the pointer a moment after it's told to. Before it has arrived, it looks as if he had moved it. (12/27:
+      // "I couldn't get the search results to scroll": every scroll away from the pointer had stopped itself.)
+      if (pointerInput)
+        for (let i = 0; i < 25; i++) {
+          const now = await cursor();
+          if (Math.hypot(now.x - last.x, now.y - last.y) <= 2) break;
+          await delay(6);
+        }
       // For the quick engine, until the pointer is in the picture, to see a tick appear under it.
       if (a.includes("click"))
         await delay(
@@ -2099,6 +2167,9 @@ function connect() {
       ? {
           peer: (message) => ui("peer", message),
           closer: (area) => media("closer", area),
+          browser: browser(),
+          macAction: (name, args) => runMac(name, args, { browser: browser() }),
+          readPage: (args, signal) => readWholePages(args, signal),
           calm: (first) => calmed(null, first, true),
           // A film, or an answer being written in a chat, never goes quiet. Known before he acts, not from its page seeming
           // to turn. True when it does.

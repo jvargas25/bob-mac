@@ -50,6 +50,35 @@ function samePage(old, current, typed) {
   const now = small(current);
   return !turned(was, without(was, now, typed)) && !under(was, now, typed);
 }
+// The same around this place, whatever moves elsewhere (an ad, pictures still loading): most of the width, so a list row
+// that moved shows, and a fifth of the height.
+const NEAR = 0.03;
+function sameNear(old, current, step) {
+  if (!old || !current || step?.x == null) return false;
+  if (old === current) return true;
+  const band = (url) => {
+    const image = nativeImage.createFromDataURL(url);
+    const { width, height } = image.getSize();
+    const [w, h] = [Math.round(width * 0.7), Math.round(height * 0.2)];
+    const at = (v, all, size) =>
+      Math.max(
+        0,
+        Math.min(all - size, Math.round((v * all) / 1000 - size / 2)),
+      );
+    return gray(
+      image
+        .crop({
+          x: at(step.x, width, w),
+          y: at(step.y, height, h),
+          width: w,
+          height: h,
+        })
+        .resize({ width: SIZE.w, height: SIZE.h, quality: "good" })
+        .toBitmap(),
+    );
+  };
+  return share(band(old), band(current)) < NEAR;
+}
 // Nearly every bit of it looks different: it went dark, or light. Another page keeps most of its background.
 function recolored(old, current) {
   if (!old || !current || old === current) return false;
@@ -306,6 +335,7 @@ module.exports = {
   patchMatches,
   sameSpot,
   samePage,
+  sameNear,
   recolored,
   reviewing: () => !!pending,
   reviewCount: () => counter,

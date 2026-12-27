@@ -124,10 +124,10 @@ class BobLink {
     );
   }
   // A job goes on with Bob on his phone: answers once the conversation there has opened, or says why it didn't.
-  handoff(job, brief, signal) {
-    return this.call("POST", "/api/face/handoff", { job, brief }, signal);
+  handoff(job, brief, said, signal) {
+    return this.call("POST", "/api/face/handoff", { job, brief, said }, signal);
   }
-  // One the phone handed to this Mac: {job, brief}. refuse: why it can't be taken now.
+  // One the phone handed to this Mac: {job, brief, said}. refuse: why it can't be taken now.
   take(id, refuse) {
     return this.call(
       "POST",

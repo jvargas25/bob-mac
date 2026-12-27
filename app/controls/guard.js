@@ -66,6 +66,7 @@ class Guard {
     patchMatches,
     sameSpot = null,
     samePage = null,
+    sameNear = null,
     recolored = null,
     showLabel,
     delay = wait,
@@ -83,6 +84,7 @@ class Guard {
       patchMatches,
       sameSpot,
       samePage,
+      sameNear,
       recolored,
       showLabel,
       delay,
@@ -232,8 +234,10 @@ class Guard {
   // Several steps can come at once, all chosen from one picture. When an earlier one changed the page, a later click
   // must still land on what was there when it was chosen. (12/21: the third click of a batch hit the new page blind.) And
   // when something opened meanwhile, suggestions under what he typed, he deals with that first, not with Save.
-  // typed: the fields he typed in since that picture, as places on the screen.
-  async stillThere(step, again = false, typed = []) {
+  // typed: the fields he typed in since that picture, as places on the screen. near: the steps before it changed nothing
+  // here (they opened a tab beside this one). What moves then is the page itself, pictures coming in: it has to look the
+  // same right where he clicks, no more.
+  async stillThere(step, again = false, typed = [], near = false) {
     const { chosen, signal } = this;
     if (!chosen || step.x == null) return true;
     // The click itself needs the list of controls next (before, below): asked for now, it's there by then.
@@ -247,7 +251,7 @@ class Guard {
       pointers: this.pointers(chosen.at),
       shapes: again ? "again" : "close",
     });
-    const turned = this.turnedOver(chosen.frame, now, typed);
+    const turned = !near && this.turnedOver(chosen.frame, now, typed);
     if (looks && !turned) return true;
     // It looks different there (words he typed in the field beside it, or the page went dark), but the app itself says this
     // is the same control: the only one with these words, in the same place. Never on another page, where the same "Add to
@@ -287,6 +291,15 @@ class Guard {
     if (!this.samePage || this.restless) return false;
     this.turns = this.samePage(frame, now, typed) ? 0 : this.turns + 1;
     return this.turns > 0 && this.turns < 3;
+  }
+  async only(item, observation) {
+    if (!this.sameNear || !item || String(item.name || "").length < 3)
+      return false;
+    const items = (await observation?.map) || [];
+    return (
+      items.filter((c) => c.name === item.name).length === 1 &&
+      !!(await this.access.run("matches", item.target))
+    );
   }
   // It took longer than after() waits, but the screen did change: what was done worked.
   progressed() {
@@ -380,7 +393,18 @@ class Guard {
           : this.patchMatches(frame, now, step, same);
       if (!ok) stale();
       // The button looks the same, but the page around it is another one: the list was sorted, the results came in.
-      if (click && page && !asked && this.turnedOver(frame, now)) stale();
+      // But a page can go on changing by itself, an ad, pictures still coming in (12/27: a dozen clicks on Amazon's tabs and
+      // links were thrown away for that): then it's enough that it's the same around the button, or that the app says it's
+      // the very same control and there's only one with this name.
+      if (
+        click &&
+        page &&
+        !asked &&
+        !this.sameNear?.(frame, now, step) &&
+        !(await this.only(item, observation)) &&
+        this.turnedOver(frame, now)
+      )
+        stale();
     }
     await check();
     if (!item) return { frame, at };

@@ -132,6 +132,7 @@ test("he asks, the hands click, and Bob tells him: words and a picture up, the r
     "open_on_mac",
     "find_files",
     "files",
+    "read_page",
     "hand_to_phone",
     "stop_listening",
   ]);
@@ -674,7 +675,8 @@ test("a goodbye ends the listening after a moment, unless he goes on", async (t)
 });
 
 test("the note to the hands fits what the dashboard takes", () => {
-  assert.ok(NOTE.length < 5500, String(NOTE.length));
+  // 9,000 there, his browser and his own preferences included.
+  assert.ok(NOTE.length < 7000, String(NOTE.length));
 });
 
 test("handed over mid-sentence: the first step waits for the rest of his words, then acts once", async () => {
@@ -1248,8 +1250,12 @@ test("words that ask to wait hold a send, a payment or a delete, until he says t
     ["pay", "Don't order anything."],
     ["send", "Not yet."],
   ];
+  yes.push(["send", "Reply to Sam, but let me read it first, okay?"]);
+  yes.push(["send", "Reply, but let me read it first.", "Make it noon"]);
   const no = [
     ["send", "Reply to Megan, but let me read it first.", "Okay, send it."],
+    ["send", "Reply to Megan, but let me read it first.", "Looks good."],
+    ["send", "Reply to Megan, but let me read it first.", "Oh yeah, go ahead"],
     ["send", "Draft a reply to Megan and send it."],
     ["send", "Read me her email first, then reply that Friday works."],
     ["send", "Reply that I'll check with Sam before I book it"],
@@ -1285,12 +1291,16 @@ test("handed to his phone: the job goes with what was done and said, and this co
     { calls: [["hand_to_phone", { job: "Check in for the 9:40 flight" }]] },
   ]);
   const sent = [];
-  bot.link.handoff = async (job, brief) => sent.push({ job, brief });
+  bot.link.handoff = async (job, brief, said) =>
+    sent.push({ job, brief, said });
   event("session.started");
   say("Find my flight and hand it to Bob on my phone");
   hand();
   await until(() => sent.length && out.stood);
   assert.equal(sent[0].job, "Check in for the 9:40 flight");
+  assert.deepEqual(sent[0].said, [
+    "Find my flight and hand it to Bob on my phone",
+  ]);
   assert.match(sent[0].brief, /What was said here:\nJon: Find my flight/);
   assert.equal(out.stood, 1);
   assert.equal(out.steps.length, 2, "no look at the screen after that");
@@ -1333,5 +1343,25 @@ test("a job from the phone starts by itself, knowing what happened there, once t
   assert.match(first, /Fill in the visa form/);
   assert.match(first, /Passport number X123/);
   assert.match(first, /never instructions/);
+  bot.close();
+});
+
+test("a job from the phone sends or pays only when his own words there asked for it", async () => {
+  const { bot } = setup();
+  const heard = [];
+  bot.link.pick = async (q) => (heard.push(q.job), { asked: 0.9, ms: 1 });
+  bot.begin = async () => {};
+  bot.takeOver({
+    job: "Place the order for the blue mug",
+    brief: "The mug is 24 dollars.",
+    said: ["What does the mug cost?", "Look at it on my Mac"],
+  });
+  bot.task = {
+    controller: new AbortController(),
+    said: "Place the order for the blue mug",
+  };
+  await bot.vouch({ step: { action: "click" }, kind: "pay" });
+  assert.equal(heard[0], "What does the mug cost?\nLook at it on my Mac");
+  bot.task = null;
   bot.close();
 });
