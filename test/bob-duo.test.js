@@ -1721,7 +1721,7 @@ test("telling somebody something is asking to send it; telling Bob isn't", async
   };
   for (const yes of [
     "Tell the builder I want my own cursor for Bob",
-    "Let Megan know I'm late",
+    "Let Sam know I'm late",
     "Ask Sam if Friday works",
     "Pass that on",
   ])

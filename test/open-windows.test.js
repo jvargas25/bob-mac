@@ -16,8 +16,8 @@ const big = { layer: 0, width: 900, height: 700 };
 const raw = [
   { app: "Window Server", title: "Menubar", layer: 24, onScreen: true },
   { app: "Bob", title: "Opensky Bar", ...big, onScreen: true },
-  { app: "Comet", title: "Buy credits | OpenRouter", ...big, onScreen: true },
-  { app: "Comet", title: "Buy credits | OpenRouter", ...big, onScreen: true },
+  { app: "Comet", title: "Blue mugs | Kiln & Table", ...big, onScreen: true },
+  { app: "Comet", title: "Blue mugs | Kiln & Table", ...big, onScreen: true },
   { app: "Comet", title: "Inbox (3)", ...big, onScreen: false },
   { app: "Comet", title: "", layer: 0, width: 1, height: 1, onScreen: false },
   { app: "Claude", title: "Claude", ...big, onScreen: false },
@@ -29,13 +29,13 @@ test("the open apps and windows, front first, without macOS's own parts and hidd
   assert.deepEqual(
     list.map((a) => [a.app, a.titles, a.onScreen]),
     [
-      ["Comet", ["Buy credits | OpenRouter", "Inbox (3)"], true],
+      ["Comet", ["Blue mugs | Kiln & Table", "Inbox (3)"], true],
       ["Claude", [], false],
     ],
   );
   assert.equal(
     openNow(list),
-    "Open on his Mac now, front first: Comet (in front): “Buy credits | OpenRouter”, “Inbox (3)”; Claude (out of sight).",
+    "Open on his Mac now, front first: Comet (in front): “Blue mugs | Kiln & Table”, “Inbox (3)”; Claude (out of sight).",
   );
   assert.equal(openNow([]), "");
   // Never more than fits in a glance.
