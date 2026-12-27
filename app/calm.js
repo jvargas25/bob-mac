@@ -177,6 +177,23 @@ const Calm = (() => {
       last = next;
     }
   }
+  // Does something on the screen keep moving on its own: a film, an answer being written? Four looks, a quarter of a second
+  // apart, while nothing is being done. A page that turns once isn't that, nor a blinking cursor.
+  const MOVES = 0.0005;
+  async function moves(
+    look,
+    wait = (ms) => new Promise((r) => setTimeout(r, ms)),
+  ) {
+    let last = look();
+    let n = 0;
+    for (let i = 0; i < 4; i++) {
+      await wait(230);
+      const next = look();
+      if (share(last, next) >= MOVES) n++;
+      last = next;
+    }
+    return n >= 3;
+  }
   return {
     SIZE,
     gray,
@@ -188,6 +205,7 @@ const Calm = (() => {
     empty,
     patience,
     calm,
+    moves,
   };
 })();
 if (typeof module !== "undefined") module.exports = Calm;

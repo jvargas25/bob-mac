@@ -77,7 +77,7 @@ const {
   liveModels,
   slots,
 } = require("./providers");
-const { setOption, useBob } = require("./options");
+const { setOption, useBob, askMode } = require("./options");
 const { checkKey, inspectServer } = require("./connections");
 const { trouble, unanswered, unsure } = require("./trouble");
 const { serviceName, isLive } = require("./ai");
@@ -390,6 +390,8 @@ const guard = new Guard({
     return allowed;
   },
   reviewMode,
+  trusted: () => config.provider === "bob" && reviewMode() === "never",
+  vouch: async (what) => (await live?.vouch?.(what)) !== false,
   patchMatches,
   sameSpot,
   samePage,
@@ -397,12 +399,7 @@ const guard = new Guard({
 });
 // People who set up an earlier version keep the questions they chose then.
 function reviewMode() {
-  // Bob (Jon, 12/17: "It keeps asking me for permission to click"): pairing marks setup done without a mode, which
-  // upstream reads as an old install that approved everything. Bob asks only when it matters unless Jon chooses.
-  return (
-    config.reviewMode ||
-    (config.onboarded && config.provider !== "bob" ? "all" : "matters")
-  );
+  return askMode(config);
 }
 // The answer to a question is always recognized on this computer. Without a
 // speech server here, people click or use the keys. It never goes to an AI.
@@ -804,7 +801,9 @@ handle("openSetup", (step) => setup.open(step));
 const onboard = (next) => ({
   ...next,
   onboarded: true,
-  reviewMode: next.reviewMode || reviewMode(),
+  // Bob's own rule (askMode) isn't written down, so it never becomes another AI's.
+  reviewMode:
+    next.reviewMode || (next.provider === "bob" ? "matters" : reviewMode()),
 });
 function remember(step) {
   const next = setOption(config, "setupStep", step);
@@ -2038,11 +2037,13 @@ function connect() {
           peer: (message) => ui("peer", message),
           closer: (area) => media("closer", area),
           calm: (first) => calmed(null, first, true),
-          // A film playing never goes quiet. Known before his first click, not from its page seeming to turn.
-          rests: async () => {
-            if (compositor) return;
-            const r = await media("calm", { first: 0, max: 900 });
-            if (r?.still === false) guard.restless = true;
+          // A film, or an answer being written in a chat, never goes quiet. Known before he acts, not from its page seeming
+          // to turn. True when it does.
+          moves: async () => {
+            if (compositor || guard.restless) return guard.restless;
+            const moving = await media("moves");
+            if (moving) guard.restless = true;
+            return moving;
           },
           // Moving or renaming a file: the same question as any other move, with the same ways to answer it.
           confirm: async (what) =>

@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { checkKey, inspectServer } = require("../app/connections");
 const { normalizeBaseUrl } = require("../app/gateway-url");
-const { setOption } = require("../app/options");
+const { setOption, askMode } = require("../app/options");
 const { defaults, liveModels } = require("../app/providers");
 const ai = require("../app/ai");
 
@@ -198,6 +198,7 @@ test("one setting changes at a time and unknown values are refused", () => {
   const config = { reviewMode: "all", secret: "kept" };
   assert.deepEqual(setOption(config, "reviewMode", "matters"), {
     reviewMode: "matters",
+    askChosen: true,
     secret: "kept",
   });
   for (const [name, value] of [
@@ -212,4 +213,15 @@ test("one setting changes at a time and unknown values are refused", () => {
     ["show", "nowhere"],
   ])
     assert.throws(() => setOption(config, name, value));
+});
+
+test("Bob doesn't ask, whatever was set before, until someone chooses questions again", () => {
+  for (const before of [undefined, "matters", "all"])
+    assert.equal(askMode({ provider: "bob", reviewMode: before }), "never");
+  const chosen = setOption({ provider: "bob" }, "reviewMode", "matters");
+  assert.equal(askMode(chosen), "matters");
+  // The other AIs keep their own rule.
+  assert.equal(askMode({ provider: "api" }), "matters");
+  assert.equal(askMode({ onboarded: true }), "all");
+  assert.equal(askMode({ reviewMode: "matters" }), "matters");
 });

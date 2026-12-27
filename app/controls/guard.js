@@ -70,6 +70,8 @@ class Guard {
     showLabel,
     delay = wait,
     reviewMode = () => "all",
+    trusted = () => false,
+    vouch = null,
     front = () => null,
     pointer = () => null,
   }) {
@@ -85,6 +87,8 @@ class Guard {
       showLabel,
       delay,
       reviewMode,
+      trusted,
+      vouch,
       front,
       pointer,
     });
@@ -93,7 +97,8 @@ class Guard {
   asks(step, item, kind) {
     // A numbered selection is chosen locally from a badge, so it always gets
     // the preview and one-time approval promised in SECURITY.md.
-    if (item?.number != null) return true;
+    // Not for Bob, who was told not to ask at all (app/options.js askMode).
+    if (item?.number != null && !this.trusted()) return true;
     const mode = this.reviewMode();
     if (mode === "never") return false;
     // Ask when a mistake would pay, send, delete, move or record something.
@@ -326,7 +331,10 @@ class Guard {
     // reduced model prompts. Always review its sensitive steps.
     const app = review ? this.front() : null;
     const kind = review ? cost(step, { item, app }) : null;
-    if (review && (requireReview || this.asks(step, item, kind))) {
+    if (
+      review &&
+      ((requireReview && !this.trusted()) || this.asks(step, item, kind))
+    ) {
       asked = true;
       const typed = this.typed;
       const words = await this.written(app, item);
@@ -351,6 +359,13 @@ class Guard {
       // It also quoted words from one window, so the key must go to that one.
       if (words && !(await this.inWindow(await typed.window, item))) stale();
       signal.throwIfAborted();
+    }
+    // Nobody is asked, but his own words have to lead to anything that sends, pays or deletes: a page can't.
+    else if (kind && kind !== "unknown" && this.vouch) {
+      const ok = await this.vouch({ step, item, kind });
+      signal.throwIfAborted();
+      if (!ok) throw Error("Paused · He didn’t ask for that.");
+      await check();
     }
     // A target must still look as it did in the proposal after confirmation.
     // This also protects unlabelled controls and apps with no accessibility API.

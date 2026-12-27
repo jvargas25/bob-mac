@@ -782,3 +782,39 @@ test("the quick engine gets places to use, not one click at a time", () => {
   assert.doesNotMatch(hints(list, { w: 1440, h: 900 }), /once, then check/);
   assert.match(hints(list), /once, then check/);
 });
+
+test("Bob's own rule: nothing asks, not a number or a saved routine either, but his words must lead to what it costs", async () => {
+  const send = { ...button, name: "Send" };
+  const vouched = [];
+  const make = (yes) =>
+    setup({
+      ...quick,
+      trusted: () => true,
+      vouch: async ({ kind, item }) => (vouched.push([kind, item?.name]), yes),
+      snapshot: () => view(send),
+    });
+  const { guard, events } = make(true);
+  await guard.observe("before");
+  await guard.before(click, noop, { requireReview: true });
+  assert.ok(!events.includes("ask"));
+  assert.equal(guard.asks(click, { number: 3, name: "Send" }, "send"), false);
+  const no = make(false);
+  await no.guard.observe("before");
+  await assert.rejects(no.guard.before(click, noop), /didn’t ask for that/);
+  assert.deepEqual(
+    no.events.filter((e) => e === "press" || e === "ask"),
+    [],
+  );
+  assert.deepEqual(vouched, [
+    ["send", "Send"],
+    ["send", "Send"],
+  ]);
+  // Nothing at stake: not even that.
+  const plain = setup({
+    ...quick,
+    trusted: () => true,
+    vouch: async () => assert.fail("asked about nothing"),
+  });
+  await plain.guard.observe("before");
+  await plain.guard.before(click, noop);
+});

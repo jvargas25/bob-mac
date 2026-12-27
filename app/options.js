@@ -58,10 +58,21 @@ function useBob(config) {
     models: { ...config.models, bob: "bob" },
   };
 }
+// When to ask before a step. Bob doesn't (Jon, 12/27: "I don't like the permission dialogues. I don't want to have to
+// allow or deny anything. Completely unnecessary."), whatever was set before, until someone chooses otherwise in
+// Preferences from then on. The other AIs keep Opensky's own rule: people who set up an earlier version keep the
+// questions they chose then.
+function askMode(config) {
+  if (config.provider === "bob")
+    return config.askChosen ? config.reviewMode || "never" : "never";
+  return config.reviewMode || (config.onboarded ? "all" : "matters");
+}
 function setOption(config, name, value) {
   if (!Object.hasOwn(options, name) || !options[name](value))
     throw Error("That setting couldn’t be changed.");
   if (name === "duo") return quickEngine(config, value);
+  if (name === "reviewMode")
+    return { ...config, reviewMode: value, askChosen: true };
   return { ...config, [name]: value };
 }
-module.exports = { setOption, useBob };
+module.exports = { setOption, useBob, askMode };

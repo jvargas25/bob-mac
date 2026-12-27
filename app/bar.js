@@ -592,6 +592,7 @@ async function media(kind, arg, fresh = false) {
     return true;
   }
   if (kind === "calm") return Calm.calm(glance, glanced, arg);
+  if (kind === "moves") return Calm.moves(glance);
   if (kind === "record") {
     const parts = [];
     const blob = await new Promise((resolve, reject) => {

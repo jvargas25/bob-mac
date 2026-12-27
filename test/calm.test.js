@@ -11,6 +11,7 @@ const {
   patience,
   without,
   under,
+  moves,
 } = require("../app/calm");
 
 // A page in the small gray size: boxes are in those squares.
@@ -161,4 +162,23 @@ test("a small Saved beside the button ends the wait, as something little; a blin
   assert.deepEqual([lit.little, lit.ms >= 1200], [undefined, true]);
   const before = await go(saved, { spot: undefined });
   assert.ok(before.ms >= 1200, "only where the app said which button");
+});
+
+test("an answer being written keeps moving by itself; a page that turned once, or a cursor, doesn't", async () => {
+  const run = (pictures) => {
+    let i = 0;
+    return moves(
+      () => pictures[Math.min(i++, pictures.length - 1)],
+      async () => {},
+    );
+  };
+  const lines = (n) =>
+    page(
+      ...text,
+      ...Array.from({ length: n }, (_, k) => [260 + k * 30, 200, 26, 5, 60]),
+    );
+  assert.equal(await run([0, 1, 2, 3, 4].map(lines)), true);
+  assert.equal(await run([old, fresh, fresh, fresh, fresh]), false);
+  const cursor = page(...text, [100, 254, 1, 6, 0]);
+  assert.equal(await run([old, cursor, old, cursor, old]), false);
 });

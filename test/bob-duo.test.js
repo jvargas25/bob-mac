@@ -100,6 +100,7 @@ function setup(script = [], options = {}) {
     peer: (m) => (m.send ? out.sent.push(m.send) : out.peer.push(m)),
     speakFile: (a) => out.spoken.push(a.b64),
     macAction: async (name) => `mac ${name}`,
+    carried: {},
     ...options,
   });
   const event = (type, data = {}) =>
@@ -1030,4 +1031,167 @@ test("the last click showed too little to see: the quick check can say it's done
     assert.deepEqual(waited, [1200], "the last click gets longer");
     bot.close();
   }
+});
+
+test("dictating: his pauses don't end it, the words go on in pieces, and Bob says nothing", async () => {
+  const type = (text, finish = "Typed.") => ({
+    calls: [["desktop", { steps: [{ action: "type", text }], finish }]],
+  });
+  const first = "The test is going well, and Bob need not answer.";
+  const { bot, out, event, say, hand } = setup([
+    type(first),
+    type(" Close the tabs he made."),
+    { calls: [["desktop", click({ finish: "Sent." })]] },
+  ]);
+  bot.shortcuts = {
+    match: () => ({ action: "type", text: "a message for me" }),
+  };
+  event("session.started");
+  say("Type a message for me. The test is going well,");
+  hand();
+  await wait(400);
+  assert.equal(out.steps.length, 0, "he's only thinking");
+  say(" and Bob need not answer.");
+  await until(() => out.done.length === 1);
+  assert.equal(out.acts.length, 1);
+  assert.equal(out.acts[0][0][0].text, first, "not Opensky's own type command");
+  assert.match(text(out.steps[0]), /going well, and Bob need not answer/);
+  say(" Close the tabs");
+  hand("d2");
+  await wait(400);
+  assert.equal(out.steps.length, 1);
+  say(" he made.");
+  await until(() => out.done.length === 2);
+  say(" Send it.");
+  hand("d3");
+  await until(() => out.done.length === 3);
+  assert.deepEqual(said(out, "commentary.append"), [], "not a word out loud");
+  const notes = said(out, "thinking.append").map((m) => m.content);
+  assert.ok(notes.some((c) => /he can see it: Sent\. Say nothing/.test(c)));
+  bot.close();
+});
+
+test("an instant command that didn't take goes to the hands; it isn't the end", async () => {
+  let n = 0;
+  const { bot, out, event, say, hand } = setup(
+    [{ calls: [["desktop", click({ finish: "Scrolled." })]] }],
+    {
+      act: async (steps, local) => {
+        n++;
+        if (local) throw Error("Paused · The target changed. Ask again.");
+        return "The screen changed.";
+      },
+    },
+  );
+  event("session.started");
+  say("Scroll down.");
+  hand();
+  await until(() => out.done.length);
+  assert.deepEqual([out.done, n], [["Scrolled."], 2]);
+  assert.deepEqual(said(out, "commentary.append"), []);
+  bot.close();
+});
+
+test("he knows what he opened, in this conversation and after a short break, and leaves the rest alone", async () => {
+  const open = { urls: ["https://a.example/one", "https://b.example"] };
+  const steps = [
+    { action: "press", text: "primary+t" },
+    { action: "type", text: "c.example" },
+    { action: "press", text: "enter" },
+  ];
+  const carried = undefined;
+  const one = setup(
+    [
+      { calls: [["open_on_mac", open]] },
+      { calls: [["desktop", { steps, finish: "It's open." }]] },
+    ],
+    { carried },
+  );
+  one.event("session.started");
+  one.say("Open those three");
+  one.hand();
+  await until(() => one.out.done.length);
+  one.bot.close();
+  // A minute later: a new conversation.
+  const two = setup([{ text: "NOTHING" }], { carried });
+  two.event("session.started");
+  const told = said(two.out, "thinking.append")[0].content;
+  assert.match(told, /Earlier today, before a short break/);
+  assert.match(told, /“Open those three” → It's open\./);
+  two.say("Close the tabs you made");
+  two.hand();
+  await until(() => two.out.steps.length);
+  assert.match(
+    text(two.out.steps[0]),
+    /What you opened or made for him[^\n]*his own:\n.*tab https:\/\/a\.example\/one\n.*tab https:\/\/b\.example\n.*a new tab: c\.example/,
+  );
+  two.bot.close();
+  // Hours later it's a new day.
+  const later = setup([], {
+    carried,
+    now: () => Date.now() + 3 * 3600_000,
+  });
+  later.event("session.started");
+  assert.deepEqual(said(later.out, "thinking.append"), []);
+  later.bot.close();
+});
+
+test("nothing asks him, but what sends or pays has to come from his own words", async () => {
+  const sent = [];
+  const { bot, out, event, say, hand } = setup(
+    [
+      { calls: [["desktop", click()]] },
+      { text: "It's ready. Say the word and it goes." },
+    ],
+    {
+      act: async () => {
+        const step = { action: "click" };
+        const item = { name: "Send" };
+        assert.equal(await bot.vouch({ step, item, kind: "delete" }), true);
+        assert.equal(
+          await bot.vouch({
+            step: { action: "press", text: "primary+w" },
+            kind: "delete",
+          }),
+          true,
+        );
+        const ok = await bot.vouch({ step, item, kind: "send" });
+        if (!ok) throw Error("Paused · He didn’t ask for that.");
+        return "The screen changed.";
+      },
+    },
+  );
+  const answers = [0.9, 0.05];
+  bot.link.pick = async (q) => (
+    sent.push(q),
+    { asked: answers.shift(), ms: 200 }
+  );
+  event("session.started");
+  say("Write a draft to Megan");
+  hand();
+  await until(() => out.done.length);
+  assert.deepEqual(
+    sent.map((q) => [q.act.kind, q.act.name, q.image]),
+    [
+      ["delete", "Send", undefined],
+      ["send", "Send", undefined],
+    ],
+  );
+  assert.match(sent[0].job, /Write a draft to Megan$/);
+  assert.match(
+    out.steps[1].input[0].output,
+    /nothing he said asks for something to be sent/,
+  );
+  assert.deepEqual(out.paused, [], "the job goes on");
+  // No answer from the check: as he asked.
+  bot.task = { controller: new AbortController() };
+  bot.link.pick = async () => {
+    throw Error("offline");
+  };
+  assert.equal(
+    await bot.vouch({ step: { action: "click" }, kind: "pay" }),
+    true,
+  );
+  bot.task = null;
+  bot.close();
 });

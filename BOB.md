@@ -63,8 +63,7 @@ OpenAI key:
   conversation has started, his screen as video (5 pictures a second, 1600 px) go up; Bob's voice comes down. It talks
   and listens at once and answers from what it sees.
 - **Hands: GPT-6.1 Terra.** When GPT-Live hands something over, the app sends the words, a sharp picture and the list of
-  controls to the dashboard and gets steps back. They run here with Opensky's own hands: the same guard, the same
-  questions before anything that sends, buys, deletes or agrees, Esc to stop. A step runs as soon as it's complete; the
+  controls to the dashboard and gets steps back. They run here with Opensky's own hands: the same guard, Esc to stop. A step runs as soon as it's complete; the
   last batch can end the task without another look when nothing's left to check. `look_closer` reads small text from a
   full-sharpness crop. With Astra connected, `ask_astra` hands over the hard jobs.
 - **The shortcut starts him listening** without bringing the bar to the front, and pressed again stops him. What Jon says while it connects is kept and sent a
@@ -76,7 +75,7 @@ OpenAI key:
   looks again and carries on (four times a job). Instant commands ("scroll down") still need no model.
 - **Files:** `files` (`app/mac-files.js`) lists, waits for a download, moves, copies, renames, makes folders and opens,
   without clicking in Finder. `wait_download` can put the file away and rename it in the same call, only when exactly one
-  file arrived during the job. It asks before it moves or renames, never deletes or replaces, looks on disk afterwards,
+  file arrived during the job. It never deletes or replaces, looks on disk afterwards,
   and says so when macOS refuses access to a folder.
 - **When it isn't watching:** before the conversation starts, during a question on screen (the microphone is muted
   too), after 45 quiet seconds (GPT-Live pauses), and after 60 quiet seconds, when Bob stops listening altogether. While
@@ -134,6 +133,27 @@ back 10.0 → 7.9, invoice with a new name 7.7 → 6.2, trip 14.2 → 11.6. Toge
 reply were run again: the dashboard froze for a few seconds in the first ones, which bae7624 there fixes.) The list of
 controls on that desktop comes from the browser itself, not from macOS; how much of it Chrome gives on a real Mac shows in
 the `named` lines.
+
+### No questions, fewer words, and a memory
+
+Jon, 12/27, dictating to Bob on his Mac: "Bob doesn't always need to respond. Long-running context needs improvement: I had
+to correct Bob repeatedly to close the tabs he made. Typing this message was interrupted repeatedly, preventing Bob from
+finishing and sending it. Also, I don't like the permission dialogues. I don't want to have to allow or deny anything."
+
+- **Nothing asks him.** With Bob as the AI, "Ask before" is Never (`askMode` in `app/options.js`), whatever was set before,
+  also for numbers, saved routines and file moves; choosing something else in Preferences brings questions back. In their
+  place, before a step that sends, pays, deletes, runs or agrees, the app asks the dashboard whether his own words led to it
+  (`vouch` in `app/bob-duo.js`; his words only, never the page's). Under 0.2 it isn't done, and Bob says what's ready. No
+  answer counts as yes. The log: `duo asked? send 210 ms, 0.96`.
+- **He speaks when there's something to say.** What a job ended on with `finish` shows in the bar and isn't spoken; Bob's
+  voice only gets a quiet note. Answers, trouble and questions are still said.
+- **Dictation.** When his words go on a page (`DICTATES`), Bob waits for a 0.8 s gap instead of 0.12, types each piece at the
+  end of what's there, and sends when he says so. Opensky's own "type ..." command is off here: it typed "a message for me".
+  An instant command that didn't take goes to the hands instead of ending in "You couldn't finish".
+- **A page that moves by itself** (a film, an answer being written in a chat) is noticed while he thinks (`moves` in
+  `app/calm.js`), so its changing doesn't stop his keys.
+- **What he opened or made** goes along with every job, so "close the tabs you made" means those and no others. That list,
+  what was done and the last of the talk carry over to the next conversation for two hours, in memory only.
 
 ## Files
 
