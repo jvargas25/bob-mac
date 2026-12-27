@@ -227,7 +227,7 @@ to ask bob here anything and get context and instruction back."
 
 What pays, sends or signs can take a while. After such a step (`vouch` marks it as `task.stake`) the app asks the dashboard what has
 become of it, by the screen: through, still working, failed, wanting something first, or something else on the screen
-(`POST /api/face/pick` with `outcome`). It waits up to 16 s for a payment and 8 s for the rest, or until he says something; the bar
+(`POST /api/face/pick` with `outcome`). It waits up to 16 s for a payment, 8 s when he signs or agrees, or until he says something; the bar
 says "Waiting for it to go through…".
 
 - Still working after that: Bob says exactly that, never presses it again, and keeps an eye on it for three minutes (`keepWatch`).
@@ -237,6 +237,9 @@ says "Waiting for it to go through…".
 
 On a practice checkout with the real model: 9 s to go through, he answered 1 s after; 27 s, "it's still processing" at 17 s and "the
 payment went through" 1 s after it had; declined after 5 s, said so 2 s later. Before, he gave up after three looks.
+
+A message is different from a payment: it's in the conversation at once. The quick check takes an assistant thinking about its answer
+for a message that's still being sent, so for messages Bob waits 2.5 seconds at most and then looks for himself.
 
 ### What he says and what's on the screen
 

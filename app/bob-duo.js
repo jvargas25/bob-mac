@@ -377,7 +377,9 @@ const LONG_MAX = 60_000;
 const ASK_WAIT = 75_000;
 // What pays, sends or signs can take a while to go through. So long he waits before he says anything (ms); then he says it's
 // still going through, keeps an eye on it, and tells him when it has settled. (12/27: he had spoken too soon.)
-const SETTLES = { pay: 16_000, send: 8000, agree: 8000 };
+// A message is there at once, or he sees for himself: the quick check takes an assistant thinking about its answer for a message
+// that's still being sent, and he waited eight seconds for that (12/27).
+const SETTLES = { pay: 16_000, send: 2500, agree: 8000 };
 const OUTCOME = 0.55;
 const OUTCOME_AGAIN = 0.4;
 const LONG_WAIT = 4000;
@@ -1399,6 +1401,8 @@ class BobDuo {
       if (signal.aborted) return;
       const waited = this.now() - stake.at;
       if (stake.state !== "working" || waited >= limit || this.unheard()) {
+        if (stake.kind === "send" && stake.state === "working")
+          stake.state = null;
         this.log(
           `came of ${stake.kind}: ${stake.state ?? "nobody knows"} after ${Math.round(waited)} ms`,
         );
