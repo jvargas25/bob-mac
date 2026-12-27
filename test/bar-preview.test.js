@@ -152,7 +152,7 @@ test("spoken words show in the bar and never land in the typed draft", async () 
   assert.equal(get("words").textContent, "open calculator");
   assert.equal(get("prompt").value, "");
   await submit();
-  assert.deepEqual(sent, [["stop"]]);
+  assert.deepEqual(sent, [["stop", "the main button"]]);
   await ui("reset");
   assert.equal(get("words").hidden, true);
   assert.equal(get("prompt").hidden, false);

@@ -380,7 +380,7 @@ $("command").onsubmit = async (e) => {
     input.value = "";
     refresh();
   } else if (prefs?.wayland || prefs?.voice === false) return;
-  else if (voice) sky.send("stop");
+  else if (voice) sky.send("stop", "the main button");
   else await beginVoice();
 };
 // A second press while voice is still connecting would open another
@@ -406,7 +406,7 @@ async function beginVoice(automatic = false) {
     if (starting === requested) starting = undefined;
   }
 }
-$("stop").onclick = () => sky.send("stop");
+$("stop").onclick = () => sky.send("stop", "the stop button");
 $("carry").onclick = () => sky.send("next", "carry");
 document.onkeydown = (e) => {
   if (e.isComposing || e.key !== "Escape") return;
@@ -433,7 +433,7 @@ function capture() {
     }
     display = s;
     s.getVideoTracks()[0].onended = () => {
-      if (s === display) sky.send("stop");
+      if (s === display) sky.send("stop", "the screen picture");
     };
     video.srcObject = s;
     await video.play();

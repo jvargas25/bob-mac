@@ -13,17 +13,29 @@ const clean = (s) =>
 const SYSTEM =
   /^(?:window server|dock|control cent(?:er|re)|notification cent(?:er|re)|spotlight|systemuiserver|wallpaper|loginwindow|screenshot|textinputmenuagent|universalcontrol|bob|opensky|electron)$/i;
 
-// From raw windows, front first: [{app, title, layer, onScreen, width, height}] → [{app, titles, front, hidden}].
+// From raw windows, front first: [{id, app, title, layer, onScreen, width, height}] → [{app, titles, windows, onScreen}].
+// windows: how many of them are on the screen (two can have the same title, or none).
 function tidy(windows) {
   const apps = new Map();
+  const counted = new Set();
   for (const w of windows) {
     const app = clean(w.app);
     if (!app || SYSTEM.test(app) || w.layer) continue;
     const title = clean(w.title);
     // Helpers keep little nameless windows out of sight.
     if (!title && (!w.onScreen || w.width < 100 || w.height < 100)) continue;
-    const entry = apps.get(app) ?? { app, titles: [], onScreen: false };
+    const entry = apps.get(app) ?? {
+      app,
+      titles: [],
+      windows: 0,
+      onScreen: false,
+    };
     entry.onScreen ||= !!w.onScreen;
+    // The list has what's on the screen twice.
+    if (w.onScreen && w.width >= 100 && w.height >= 100 && !counted.has(w.id)) {
+      if (w.id) counted.add(w.id);
+      entry.windows++;
+    }
     if (title && title !== app && !entry.titles.includes(title))
       entry.titles.push(title);
     apps.set(app, entry);
@@ -41,7 +53,11 @@ function openNow(list) {
   const one = (a, i) => {
     const titles = a.titles.slice(0, TITLES).map((t) => `“${t}”`);
     const more = a.titles.length - TITLES;
-    return `${a.app}${i === 0 && a.onScreen ? " (in front)" : a.onScreen ? "" : " (out of sight)"}${titles.length ? `: ${titles.join(", ")}${more > 0 ? ` and ${more} more` : ""}` : ""}`;
+    const about = [
+      i === 0 && a.onScreen ? "in front" : a.onScreen ? "" : "out of sight",
+      a.windows > 1 ? `${a.windows} windows here` : "",
+    ].filter(Boolean);
+    return `${a.app}${about.length ? ` (${about.join(", ")})` : ""}${titles.length ? `: ${titles.join(", ")}${more > 0 ? ` and ${more} more` : ""}` : ""}`;
   };
   return `Open on his Mac now, front first: ${list.map(one).join("; ")}.`;
 }
@@ -123,6 +139,7 @@ function mac() {
   // These names are their own text, so they needn't be looked up in the library.
   const keys = Object.fromEntries(
     [
+      "kCGWindowNumber",
       "kCGWindowOwnerName",
       "kCGWindowName",
       "kCGWindowLayer",
@@ -149,6 +166,7 @@ function mac() {
     if (bounds) rect(bounds, size);
     const shown = value(info, keys.kCGWindowIsOnscreen);
     return {
+      id: number(value(info, keys.kCGWindowNumber)),
       app: text(value(info, keys.kCGWindowOwnerName)),
       title: text(value(info, keys.kCGWindowName)),
       layer: number(value(info, keys.kCGWindowLayer)),

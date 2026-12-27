@@ -50,6 +50,7 @@ const { Hands, pickAstra } = require("./astra");
 const { pair: pairDashboard, BobLink } = require("./bob");
 const { whyNot, sayWhetherHere } = require("./handoffs");
 const { BobCursor } = require("./bob-cursor");
+const { OwnEscape } = require("./own-escape");
 const { whatsOpen, openNow, tryOnce } = require("./open-windows");
 const { BobUpdates, readBuild } = require("./bob-update");
 const { Gemini } = require("./gemini");
@@ -1304,15 +1305,25 @@ async function release() {
   bar.blur();
   if (previous) driver.focus?.(previous);
 }
+const ownEscape = new OwnEscape({
+  watched: () => globalShortcut.isRegistered("Escape"),
+  free: () => globalShortcut.unregister("Escape"),
+  again: () => {
+    if (busy || voice || numbers.active) watchEscape();
+  },
+});
 function watchEscape() {
+  // Bob's own is still on its way to the app: the shortcut comes back by itself.
+  if (ownEscape.fresh) return;
   if (!globalShortcut.isRegistered("Escape"))
     globalShortcut.register("Escape", () => {
+      if (ownEscape.fresh) return;
       const now = Date.now();
       if (now - escapeTime < 1000) {
-        stop();
+        stop("", "Escape");
         bar.hide();
       } else {
-        stop();
+        stop("", "Escape");
         watchEscape();
         clearTimeout(escapeTimer);
         escapeTimer = setTimeout(() => {
@@ -1340,7 +1351,9 @@ function cancel() {
   ui("cancel");
   if (!numbers.active) clearOverlay();
 }
-function stop(message = "") {
+// why: for the log, when it ends a conversation. Never the message itself.
+function stop(message = "", why = message ? "trouble" : "asked") {
+  if (voice && provider() === "bob") bobLog(`conversation ended: ${why}`);
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
@@ -2063,15 +2076,7 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       await checkKeys();
       // Otherwise our global stop shortcut intercepts Escape before it
       // reaches the active app (e.g. leaving a text box in Excalidraw).
-      const sendEscape =
-        s.text.trim().toLowerCase() === "escape" &&
-        globalShortcut.isRegistered("Escape");
-      if (sendEscape) globalShortcut.unregister("Escape");
-      try {
-        await driver.press(s.text, signal);
-      } finally {
-        if (sendEscape && token === epoch && (busy || voice)) watchEscape();
-      }
+      await ownEscape.around(s.text, () => driver.press(s.text, signal));
     }
     if (a === "type" && driver.gnome && !(await driver.typable(s.text)))
       // Terminals paste from the selection, other apps from the clipboard.
@@ -2411,11 +2416,15 @@ ipcMain.on("resize", (event, width, height) => {
     return;
   position({ width, height });
 });
+const BAR_STOPS = ["the stop button", "the main button", "the screen picture"];
 ipcMain.on("stop", (event, reason) => {
   if (setup?.trial) return setup.failedTrial();
   if (event.sender === bar?.webContents && reason === "microphone")
-    return stop("Voice stopped. Check your microphone and try again.");
-  stop();
+    return stop(
+      "Voice stopped. Check your microphone and try again.",
+      "the microphone",
+    );
+  stop("", BAR_STOPS.includes(reason) ? reason : "the bar");
 });
 ipcMain.on("quit", (event) => {
   if (event.sender === bar?.webContents) app.quit();
@@ -2944,7 +2953,7 @@ else
       // The quick engine: the shortcut starts him listening, and pressed again, stops him.
       const quick = provider() === "bob" && config.bobSecret && duo();
       if (bar.isVisible() && (bar.isFocused() || (quick && voice))) {
-        stop();
+        stop("", "the shortcut");
         bar.hide();
       } else if (quick && config.voice !== false && !busy) listenNow();
       else open();
@@ -2999,7 +3008,7 @@ else
         screenMoved &&
         (busy || reviewing() || numbers.active || numberedEpoch === epoch)
       )
-        stop(tr("Display changed. Ask again."));
+        stop(tr("Display changed. Ask again."), "the display changed");
       position();
     }
     screen.on("display-metrics-changed", displayChanged);

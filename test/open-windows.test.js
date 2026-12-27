@@ -16,8 +16,20 @@ const big = { layer: 0, width: 900, height: 700 };
 const raw = [
   { app: "Window Server", title: "Menubar", layer: 24, onScreen: true },
   { app: "Bob", title: "Opensky Bar", ...big, onScreen: true },
-  { app: "Comet", title: "Blue mugs | Kiln & Table", ...big, onScreen: true },
-  { app: "Comet", title: "Blue mugs | Kiln & Table", ...big, onScreen: true },
+  {
+    id: 5,
+    app: "Comet",
+    title: "Blue mugs | Kiln & Table",
+    ...big,
+    onScreen: true,
+  },
+  {
+    id: 5,
+    app: "Comet",
+    title: "Blue mugs | Kiln & Table",
+    ...big,
+    onScreen: true,
+  },
   { app: "Comet", title: "Inbox (3)", ...big, onScreen: false },
   { app: "Comet", title: "", layer: 0, width: 1, height: 1, onScreen: false },
   { app: "Claude", title: "Claude", ...big, onScreen: false },
@@ -49,6 +61,24 @@ test("the open apps and windows, front first, without macOS's own parts and hidd
   );
   assert.equal(many.length, 14);
   assert.ok(openNow(many).length < 2000);
+});
+
+test("two windows of one app are told apart, also when both have its name", () => {
+  const two = [
+    { id: 7, app: "Claude", title: "Claude", ...big, onScreen: true },
+    { id: 9, app: "Claude", title: "Claude", ...big, onScreen: true },
+    { id: 3, app: "Comet", title: "Inbox", ...big, onScreen: true },
+  ];
+  // The list holds what's on the screen twice.
+  const list = tidy([...two, ...two]);
+  assert.deepEqual(
+    list.map((a) => a.windows),
+    [2, 1],
+  );
+  assert.equal(
+    openNow(list),
+    "Open on his Mac now, front first: Claude (in front, 2 windows here); Comet: “Inbox”.",
+  );
 });
 
 test("a site whose app is open means that app", () => {

@@ -252,6 +252,16 @@ his voice lets words go by all the same, neither handed over nor answered in 0.9
 picture when it has changed, and into no log. `open_on_mac` uses it: a site whose own app is open means that app, which comes to the
 front instead of a new page (`in_browser` overrides that).
 
+Two windows of one app are counted ("Claude (in front, 2 windows here)"). For the other one the hands press `` primary+` ``, the next
+window of the app in front. They used to go through the app's Window menu, where a window isn't always listed by a name they know.
+
+### Escape is his, and Bob's
+
+Escape stops Bob, and Bob presses Escape too, to close a menu. macOS hands a sent key on a moment later, and by then the shortcut
+was taken back: Bob's own Escape ended the conversation (12/27). It now stays free until his key is through
+(`app/own-escape.js`, 0.4 s). Whatever ends a conversation is in the log as `conversation ended: Escape` (or the shortcut, the stop
+button, the microphone, trouble), never with the words of a message.
+
 ### Bob's cursor
 
 A blue arrow glides to each place Bob clicks or scrolls, and a ring shows the click (`app/bob-cursor.js`; Preferences → Voice →
@@ -270,6 +280,7 @@ itself goes back to where Jon had it.
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
   Mac" with the code), the session (`POST /api/face/secret`), Bob's tools (`POST /api/face/tool`), and the
   answer stream (`/api/face/events`).
+- `app/own-escape.js`: Bob's own Escape never reaches his stop shortcut.
 - `app/bob-cursor.js` (with `cursor.html`, `ring.html`, `cursor-view.js`): Bob's own cursor.
 - `app/open-windows.js`: the apps and windows that are open, and which app a site belongs to.
 - `app/handoffs.js`: whether a job from the phone or an agent opens here, and whether he's at this Mac.

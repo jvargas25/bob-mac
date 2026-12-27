@@ -62,6 +62,7 @@ const symbols = {
   "/": "slash",
   "[": "bracketleft",
   "]": "bracketright",
+  "`": "grave",
 };
 const modifiers = {
   ctrl: "ctrl",
