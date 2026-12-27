@@ -51,6 +51,7 @@ const { pair: pairDashboard, BobLink } = require("./bob");
 const { whyNot, sayWhetherHere } = require("./handoffs");
 const { BobCursor } = require("./bob-cursor");
 const { OwnEscape } = require("./own-escape");
+const { rested, borrow, near } = require("./beside");
 const { whatsOpen, openNow, tryOnce } = require("./open-windows");
 const { BobUpdates, readBuild } = require("./bob-update");
 const { Gemini } = require("./gemini");
@@ -1429,7 +1430,7 @@ function disarm() {
 }
 function arm() {
   disarm();
-  let moved = watchMovement(config.pointerMode);
+  const moved = watchMovement(config.pointerMode);
   let reading = false;
   const id = (monitor = setInterval(
     async () => {
@@ -1446,13 +1447,15 @@ function arm() {
       }
       if (id !== monitor) return;
       if (bar.isDestroyed()) return disarm();
-      const pointer = moved(current);
-      if (pointer || driver.typing() || bar.isFocused()) {
-        // The quick engine yields to him and goes on afterwards. The bar in front means he has something to say.
+      // The quick engine works beside him: his pointer may go anywhere (app/beside.js). His clicks and keys it waits for.
+      const beside = !!live?.nudged;
+      const clicked = beside && !!driver.clicked?.(60);
+      const pointer = !beside && moved(current);
+      if (pointer || clicked || driver.typing() || bar.isFocused()) {
+        // It yields to him and goes on afterwards. The bar in front means he has something to say.
         leaveScreen(true);
-        if (live?.nudged && !bar.isFocused()) {
-          live.nudged(pointer ? "the pointer moved" : "a key was pressed");
-          moved = watchMovement(config.pointerMode);
+        if (beside && !bar.isFocused()) {
+          live.nudged(clicked ? "he clicked" : "a key was pressed");
           return;
         }
         live?.interrupt();
@@ -1707,10 +1710,19 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
   const mode = pointerMode(config.pointerMode);
   let last = await cursor(),
     result = "";
+  // Bob has his pointer, from putting it somewhere to clicking there (app/beside.js).
+  let borrowing = false;
+  const hand = async () => {
+    borrowing = false;
+    last = await rested(cursor, { delay });
+    home = last;
+  };
+  const tries = careful ? 4 : 1;
   const check = async (reviewed = false) => {
     if (token !== epoch) throw Error("Cancelled");
     const current = await cursor();
-    if (reviewed) last = current;
+    // Beside him, his pointer is his, except while Bob has it for a click.
+    if (reviewed || (careful && !borrowing)) last = current;
     if (token !== epoch) throw Error("Cancelled");
     const his = movedDuringAction(mode, last, current)
       ? "the pointer moved"
@@ -1744,6 +1756,7 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
     const a = s.action;
     if (token !== epoch) throw Error("Cancelled");
     const pointerInput = a.includes("click") || a === "scroll";
+    let put = async () => {};
     let observed;
     if (!["label", "line", "box", "open", "record"].includes(a))
       observed = await check();
@@ -2003,47 +2016,57 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
           bounds.y +
           Math.min(bounds.height - 1, Math.round((s.y * bounds.height) / 1000)),
       };
-      const start = last;
-      // Where the pointer was before Bob took it: he puts it back when he's done.
-      if (careful) home ??= start;
       if (careful && a !== "move" && !a.includes("click"))
         await bobCursor.to(p);
-      if (careful) borrowed = p;
-      const frames = config.slow ? 16 : 1;
-      for (let i = 1; i <= frames; i++) {
-        await check();
-        last = {
-          x: Math.round(start.x + ((p.x - start.x) * i) / frames),
-          y: Math.round(start.y + ((p.y - start.y) * i) / frames),
-        };
-        await driver.move(
-          mac || compositor ? last : screen.dipToScreenPoint(last),
-        );
-        if (frames > 1) await delay(12);
+      if (careful) {
+        const now = await cursor();
+        // His hand is on the mouse: not under it.
+        if (near(last, now)) last = now;
+        else await hand();
+        // Where the pointer was before Bob took it, and it's his again since: he puts it back when he's done.
+        if (!home || !borrowed || !near(last, borrowed)) home = last;
+        borrowed = p;
       }
-      // A Mac moves the pointer a moment after it's told to. Before it has arrived, it looks as if he had moved it. (12/27:
-      // "I couldn't get the search results to scroll": every scroll away from the pointer had stopped itself.)
-      if (pointerInput)
-        for (let i = 0; i < 25; i++) {
-          const now = await cursor();
-          if (Math.hypot(now.x - last.x, now.y - last.y) <= 2) break;
-          await delay(6);
+      put = async () => {
+        const start = last;
+        const frames = config.slow ? 16 : 1;
+        for (let i = 1; i <= frames; i++) {
+          await check();
+          last = {
+            x: Math.round(start.x + ((p.x - start.x) * i) / frames),
+            y: Math.round(start.y + ((p.y - start.y) * i) / frames),
+          };
+          await driver.move(
+            mac || compositor ? last : screen.dipToScreenPoint(last),
+          );
+          if (frames > 1) await delay(12);
         }
-      // For the quick engine, until the pointer is in the picture, to see a tick appear under it.
-      if (a.includes("click"))
-        await delay(
-          careful &&
-            !["button", "link", "tab", "menuitem", "field"].includes(
-              before.item?.role,
-            )
-            ? 70
-            : 15,
-        );
+        borrowing = careful && pointerInput;
+        // A Mac moves the pointer a moment after it's told to. Before it has arrived, it looks as if he had moved it. (12/27:
+        // "I couldn't get the search results to scroll": every scroll away from the pointer had stopped itself.)
+        if (pointerInput)
+          for (let i = 0; i < 25; i++) {
+            const now = await cursor();
+            if (near(now, last)) break;
+            await delay(6);
+          }
+        // For the quick engine, until the pointer is in the picture, to see a tick appear under it.
+        if (a.includes("click"))
+          await delay(
+            careful &&
+              !["button", "link", "tab", "menuitem", "field"].includes(
+                before.item?.role,
+              )
+              ? 70
+              : 15,
+          );
+      };
       if (
         a.includes("click") ||
         (a === "scroll" && process.platform === "win32")
       )
-        observed = await check();
+        observed = await borrow({ put, stayed: check, wait: hand, tries });
+      else await put();
     }
     if (pointerInput) {
       if (visibility.park(last)) {
@@ -2056,7 +2079,13 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
     if (a.includes("click")) {
       if (!localOnly) {
         await guard.recheck(before, s);
-        const current = await check();
+        const current = await borrow({
+          put,
+          stayed: check,
+          wait: hand,
+          there: true,
+          tries,
+        });
         if (process.platform === "win32")
           alignWindowsPointer(last, current, screen, driver.move, mode);
       }
@@ -2066,11 +2095,13 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       if (s.hold && driver.clickWith)
         await driver.clickWith(last, button, count, s.hold);
       else await driver.click(last, button, count);
+      borrowing = false;
       if (careful) bobCursor.press();
     }
     if (a === "scroll") {
-      await check();
+      await borrow({ put, stayed: check, wait: hand, there: true, tries });
       await driver.scroll(s.dy);
+      borrowing = false;
     }
     if (a === "press") {
       await checkKeys();

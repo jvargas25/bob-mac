@@ -255,6 +255,14 @@ front instead of a new page (`in_browser` overrides that).
 Two windows of one app are counted ("Claude (in front, 2 windows here)"). For the other one the hands press `` primary+` ``, the next
 window of the app in front. They used to go through the app's Window menu, where a window isn't always listed by a name they know.
 
+### Beside him
+
+"When I use Skydive, my own interactions never interfere" (12/27). Most clicks go to the button itself and never use the pointer,
+so where it is matters only while Bob has borrowed it: from putting it on a place to clicking there. Nudged just then, he waits
+until the hand has left the mouse alone and puts it back on the spot (`app/beside.js`). Moving the mouse no longer pauses or ends a
+job. Clicks and typing still make him wait a moment: keys go to whatever is in front, and there is only one of that. To work in an
+app that isn't in front, the keys would have to go to that app alone; that needs trying on a real Mac.
+
 ### Escape is his, and Bob's
 
 Escape stops Bob, and Bob presses Escape too, to close a menu. macOS hands a sent key on a moment later, and by then the shortcut
@@ -280,6 +288,7 @@ itself goes back to where Jon had it.
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
   Mac" with the code), the session (`POST /api/face/secret`), Bob's tools (`POST /api/face/tool`), and the
   answer stream (`/api/face/events`).
+- `app/beside.js`: Jon's pointer stays his; Bob borrows it for one click.
 - `app/own-escape.js`: Bob's own Escape never reaches his stop shortcut.
 - `app/bob-cursor.js` (with `cursor.html`, `ring.html`, `cursor-view.js`): Bob's own cursor.
 - `app/open-windows.js`: the apps and windows that are open, and which app a site belongs to.
