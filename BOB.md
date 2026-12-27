@@ -124,7 +124,8 @@ steps back), so Bob now looks less often:
 - **What he typed himself doesn't count as the page changing** (`without` in `app/calm.js`), but something that opened
   under a field he typed in does (`under`): suggestions have to be dealt with before Save.
 - The log says how it went: `duo named name 355 ms` (or `pick`, `text`, `missing`), `duo pick 210 ms, 0.92`,
-  `duo done? 220 ms, 0.97`.
+  `duo done? 220 ms, 0.97`, and for each go at the screen `duo did click+type+~click in 900 ms, quiet after 240` (`~`: by
+  name): kinds and times, never words.
 
 On the test desktop on 12/26, one job at a time, in seconds from his last word to Bob's answer, before → after (one run
 each; all finished): video 10.4 → 4.1, change of mind in a form 14.2 → 8.0, invoice PDF 5.7 → 3.3, reply 13.8 → 8.2, setup

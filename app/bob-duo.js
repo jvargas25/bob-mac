@@ -89,6 +89,9 @@ const told = (s) =>
       : ["press", "open"].includes(s.action)
         ? `${s.action} ${s.text}`
         : s.action;
+// For the log: click+type+press, a ~ before a click by name.
+const kindsOf = (steps) =>
+  steps.map((s) => (s.name != null ? "~" : "") + s.action).join("+");
 // The picture's size, from the start of the JPEG itself.
 function pictureSize(url) {
   const data = String(url).split("base64,")[1];
@@ -851,6 +854,8 @@ class BobDuo {
     try {
       // Said once is enough, however many steps.
       const said = steps.some((s) => s.name != null);
+      const kinds = kindsOf(steps);
+      const from = this.now();
       call.output = String(
         (await this.act(steps, false, {
           pick: (step, items) => this.pick(task, step, items),
@@ -860,6 +865,7 @@ class BobDuo {
         /(?:The screen changed\. Check the result in the new image before continuing\.\s*){2,}/,
         "The screen changed after each step. Check the result in the new image before continuing. ",
       );
+      const took = this.now() - from;
       const finish = String(args.finish ?? "").trim();
       // He looks again when the page has reacted and gone quiet, not at the old one. And "done" means the page answered: a
       // button that only lit up gets another look before he says so.
@@ -870,6 +876,10 @@ class BobDuo {
         STOPPED.test(call.output) || (typed && !UNSURE.test(call.output));
       const calm = await this.calm?.(
         over ? SOON : finish && !typed ? LAST : undefined,
+      );
+      // Where a job's time goes: the kinds of steps and how long they took, never what was clicked or typed.
+      this.log(
+        `did ${kinds} in ${Math.round(took)} ms, quiet after ${calm?.ms ?? 0}${STOPPED.test(call.output) ? `, stopped at ${/Step (\d+)/.exec(call.output)[1]}` : UNSURE.test(call.output) ? ", nothing showed" : ""}`,
       );
       if (!PARTLY.test(call.output))
         task.did = [...(task.did || []), ...steps.map(told)].slice(-8);
@@ -916,6 +926,9 @@ class BobDuo {
         throw error;
       }
       task.missed = (task.missed || 0) + 1;
+      this.log(
+        `did ${kindsOf(steps)}: ${RELOOK.test(error.message) ? "the screen had changed" : STUCK.test(error.message) ? "nothing showed twice" : "failed"}`,
+      );
       if (FINAL.test(error.message) || task.missed >= TRIES) throw error;
       await this.calm?.();
       call.output = RELOOK.test(error.message)

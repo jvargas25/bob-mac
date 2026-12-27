@@ -989,6 +989,12 @@ test("a button said by name: the quick picker chooses between what's there, and 
   assert.equal(asked[2].done, "It's downloaded.");
   assert.deepEqual(out.done, ["It's downloaded."]);
   assert.equal(out.steps.length, 1);
+  assert.ok(
+    out.logs.some((l) =>
+      /did click\+~click in \d+ ms, quiet after 200$/.test(l),
+    ),
+    out.logs.join(" | "),
+  );
   // The log has times, never words.
   assert.ok(!out.logs.some((l) => /invoice|Download/i.test(l)), "no words");
   bot.close();
