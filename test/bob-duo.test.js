@@ -677,7 +677,7 @@ test("a goodbye ends the listening after a moment, unless he goes on", async (t)
 
 test("the note to the hands fits what the dashboard takes", () => {
   // 9,000 there, his browser and his own preferences included.
-  assert.ok(NOTE.length < 7600, String(NOTE.length));
+  assert.ok(NOTE.length < 7800, String(NOTE.length));
 });
 
 test("handed over mid-sentence: the first step waits for the rest of his words, then acts once", async () => {
@@ -884,6 +884,34 @@ test("done means the page answered: a button that only lit up gets another look,
   await until(() => out.done.length);
   assert.equal(out.steps.length, 2, "one more look, then finished by itself");
   assert.deepEqual(out.done, ["Added it."]);
+  bot.close();
+});
+
+test("a click that only brought another app forward isn't done: he looks, clicks again, and then it is", async () => {
+  // Jon, 12/27: "My first click only brought that app forward, and I initially reported it done before checking."
+  const finish = click({ finish: "Garden requirements is open." });
+  let front = "Comet";
+  const looks = [0.03, 0.96];
+  const { bot, out, event, say, hand } = setup(
+    [{ calls: [["desktop", finish]] }, { calls: [["desktop", finish]] }],
+    { calm: async () => ({ changed: true, still: true, ms: 300 }) },
+  );
+  bot.front = () => front;
+  bot.link.pick = async (q) => (q.done ? { done: looks.shift(), ms: 1 } : null);
+  bot.act = async () => {
+    front = "Claude";
+    return "The screen changed. Check the result in the new image before continuing.";
+  };
+  event("session.started");
+  say("Open garden plan notes");
+  hand();
+  await until(() => out.done.length);
+  assert.equal(out.steps.length, 2);
+  assert.match(
+    JSON.stringify(out.steps[1]),
+    /Claude came to the front with that, and that may be all the click did/,
+  );
+  assert.deepEqual(out.done, ["Garden requirements is open."]);
   bot.close();
 });
 

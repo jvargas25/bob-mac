@@ -47,6 +47,19 @@ function tidy(windows) {
     ...list.filter((a) => !a.onScreen),
   ].slice(0, APPS);
 }
+// Whose window is at this place (points on the main screen), from the front: its process, or 0 when that isn't known, or something
+// lies over it that isn't a window (an open menu). mine: Bob's own process; his bar and his cursor let clicks through or move away.
+function ownerAt(windows, { x, y }, mine) {
+  for (const w of windows) {
+    if (!w.onScreen || w.pid === mine) continue;
+    if (x < w.x || y < w.y || x >= w.x + w.width || y >= w.y + w.height)
+      continue;
+    // The Dock and the menu bar keep a layer over the whole screen.
+    if (SYSTEM.test(clean(w.app))) continue;
+    return w.layer ? 0 : w.pid;
+  }
+  return 0;
+}
 // For the hands, in one line.
 function openNow(list) {
   if (!list?.length) return "";
@@ -140,6 +153,7 @@ function mac() {
   const keys = Object.fromEntries(
     [
       "kCGWindowNumber",
+      "kCGWindowOwnerPID",
       "kCGWindowOwnerName",
       "kCGWindowName",
       "kCGWindowLayer",
@@ -167,6 +181,9 @@ function mac() {
     const shown = value(info, keys.kCGWindowIsOnscreen);
     return {
       id: number(value(info, keys.kCGWindowNumber)),
+      pid: number(value(info, keys.kCGWindowOwnerPID)),
+      x: size[0],
+      y: size[1],
       app: text(value(info, keys.kCGWindowOwnerName)),
       title: text(value(info, keys.kCGWindowName)),
       layer: number(value(info, keys.kCGWindowLayer)),
@@ -199,4 +216,25 @@ function whatsOpen(platform = process.platform, make = mac) {
     return [];
   }
 }
-module.exports = { whatsOpen, tryOnce, tidy, openNow, appFor };
+// The process whose window is at this place, or 0.
+function whoseAt(place, mine = process.pid, platform = process.platform) {
+  if (platform !== "darwin") return 0;
+  try {
+    return ownerAt(
+      firstTime(() => (read ??= mac())()),
+      place,
+      mine,
+    );
+  } catch {
+    return 0;
+  }
+}
+module.exports = {
+  whoseAt,
+  ownerAt,
+  whatsOpen,
+  tryOnce,
+  tidy,
+  openNow,
+  appFor,
+};

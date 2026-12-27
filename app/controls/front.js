@@ -20,6 +20,23 @@ function mac() {
     return id ? { id, name: string(app, "localizedName") } : null;
   };
 }
+function macApp() {
+  const ffi = require("koffi");
+  ffi.load("/System/Library/Frameworks/AppKit.framework/AppKit");
+  const lib = ffi.load("/usr/lib/libobjc.A.dylib");
+  const find = lib.func("void *objc_getClass(const char *)");
+  const name = lib.func("void *sel_registerName(const char *)");
+  const send = lib.func("objc_msgSend", "void *", ["void *", "void *"]);
+  const ask = lib.func("objc_msgSend", "void *", ["void *", "void *", "int"]);
+  const text = lib.func("objc_msgSend", "const char *", ["void *", "void *"]);
+  const running = find("NSRunningApplication");
+  const byProcess = name("runningApplicationWithProcessIdentifier:");
+  return (pid) => {
+    const app = ask(running, byProcess, pid);
+    const id = app && send(app, name("bundleIdentifier"));
+    return id ? { id: text(id, name("UTF8String")) || "" } : null;
+  };
+}
 function windows() {
   const ffi = require("koffi");
   const user = ffi.load("user32.dll");
@@ -53,6 +70,17 @@ function windows() {
     }
   };
 }
+// The app a window belongs to, by its process. Null when it isn't known, or not on a Mac.
+let byPid;
+function appOf(pid, platform = process.platform) {
+  if (platform !== "darwin" || !(pid > 0)) return null;
+  try {
+    byPid ??= macApp();
+    return byPid(pid);
+  } catch {
+    return null;
+  }
+}
 // Null means unknown. The caller asks first in that case.
 function frontApp(platform = process.platform) {
   try {
@@ -67,4 +95,4 @@ function frontApp(platform = process.platform) {
     return null;
   }
 }
-module.exports = { frontApp };
+module.exports = { frontApp, appOf };

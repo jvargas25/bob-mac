@@ -270,6 +270,16 @@ was taken back: Bob's own Escape ended the conversation (12/27). It now stays fr
 (`app/own-escape.js`, 0.4 s). Whatever ends a conversation is in the log as `conversation ended: Escape` (or the shortcut, the stop
 button, the microphone, trouble), never with the words of a message.
 
+A name he says can come out wrong by ear ("garden plan notes" for "Garden requirements"). The hands look for it in the picture first,
+in every window's list, sidebar and tabs, before they search or open something else.
+
+### Done means it's there
+
+The first click on an app that isn't in front only brings it there. That changes the screen, and it was enough for "done" when the
+click went by place (12/27). Now every "done" after a click gets the quick look at the result first (`done? 0.03` in the log), and
+the hands are told when an app came to the front. On a Mac, Bob also brings the app there before he clicks in it with the pointer
+(`app/forward.js`; "brought an app forward first" in the log).
+
 ### Bob's cursor
 
 A blue arrow glides to each place Bob clicks or scrolls, and a ring shows the click (`app/bob-cursor.js`; Preferences → Voice →
@@ -288,6 +298,7 @@ itself goes back to where Jon had it.
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
   Mac" with the code), the session (`POST /api/face/secret`), Bob's tools (`POST /api/face/tool`), and the
   answer stream (`/api/face/events`).
+- `app/forward.js`: an app comes to the front before Bob clicks in it.
 - `app/beside.js`: Jon's pointer stays his; Bob borrows it for one click.
 - `app/own-escape.js`: Bob's own Escape never reaches his stop shortcut.
 - `app/bob-cursor.js` (with `cursor.html`, `ring.html`, `cursor-view.js`): Bob's own cursor.

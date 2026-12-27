@@ -52,7 +52,8 @@ const { whyNot, sayWhetherHere } = require("./handoffs");
 const { BobCursor } = require("./bob-cursor");
 const { OwnEscape } = require("./own-escape");
 const { rested, borrow, near } = require("./beside");
-const { whatsOpen, openNow, tryOnce } = require("./open-windows");
+const { whatsOpen, whoseAt, openNow, tryOnce } = require("./open-windows");
+const { bringForward } = require("./forward");
 const { BobUpdates, readBuild } = require("./bob-update");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -100,7 +101,7 @@ const { compact, BarBounds } = require("./bar-bounds");
 const { Visibility, watchActiveWindow } = require("./visibility");
 const { Guard, needsReview } = require("./controls/guard");
 const { Answer } = require("./controls/answer");
-const { frontApp } = require("./controls/front");
+const { frontApp, appOf } = require("./controls/front");
 const { Numbers, numberCommand } = require("./controls/numbers");
 const { platformAccess } = require("./controls/platform");
 const { pointTarget } = require("./controls/map");
@@ -2018,6 +2019,19 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       };
       if (careful && a !== "move" && !a.includes("click"))
         await bobCursor.to(p);
+      if (
+        careful &&
+        a.includes("click") &&
+        (await bringForward(p, {
+          over: (place) => appOf(whoseAt(place)),
+          front: frontApp,
+          open: (id) => promisify(execFile)("/usr/bin/open", ["-b", id]),
+          delay,
+        }).catch(() => false))
+      ) {
+        live?.log?.("brought an app forward first");
+        await guard.settled();
+      }
       if (careful) {
         const now = await cursor();
         // His hand is on the mouse: not under it.
@@ -2296,6 +2310,7 @@ function connect() {
           macAction: (name, args) =>
             runMac(name, args, { browser: browser(), open: whatsOpen() }),
           whatsOpen: () => openNow(whatsOpen()),
+          front: () => frontApp()?.name,
           readPage: (args, signal) => readWholePages(args, signal),
           calm: (first) => calmed(null, first, true),
           // What he answers from, and whether that's still what's on the screen when he's about to speak.

@@ -206,7 +206,8 @@ const NOTE = [
   "To read, don't scroll: read_page gives all the text of the page, also the reviews far below, and with tabs that of the tabs after it too. Judge from that. When he wants the best of something, read all of them, weigh what many buyers say over one, and answer with that thing's name and why in a sentence.",
   "A page that wants to know whether he's human is his to do, never yours: leave it, go on with the other tabs, and tell him which one needs him.",
   "Something you need and can't see here (which address, what was agreed, how he wants it): ask_bob, that's you with his notes and mail at hand. Don't guess, and don't ask him what you can find out there. The answer is for you: use it, and go on.",
-  "Know what's already open before you open anything: the list of his apps and windows comes with the picture. An app or a window that's there gets used: bring it to the front (open_on_mac with the app's name), or go to the tab that's open. Another window of it (“the second one”) is one that isn't in front: with the app in front, press primary+` for its next window, never the Window menu. A site whose app is open means that app, never a new page of the site.",
+  "Names come out wrong by ear: “garden plan notes” can be “Garden requirements”. So look for it in the picture first, in every window's list, sidebar and tabs, also one that's behind. What shares a word or sounds like it is what he means. Search or open something else only when nothing there comes close.",
+  "The list of what's open comes with the picture. An app or a window that's there gets used: bring it to the front (open_on_mac with the app's name), or go to the tab that's open. Another window of it (“the second one”) is one that isn't in front: with the app in front, press primary+` for its next window, never the Window menu. A site whose app is open means that app, never a new page of the site.",
   "After a step that pays, sends or signs, the app waits with you until it's settled and says how it looks. Still going through isn't failed and isn't done: say exactly that, never press it again, and you'll be called when it settles.",
   "Say what's missing before anything else. If you got through only a part (three of the five, no reviews on two), that comes first: \"I've only read three of the five; two still want a check from you.\" Then what you know so far, as that. Never answer another question than the one he asked, and never give one review or one page as the answer to a comparison.",
   'Tidy up: a tab or window you opened only for a step of a job, close it when the job is done, unless he asked for it to be open. "Close your tabs" means every one on the list of what you opened and none of his own: click each in the tab bar and press primary+w, from right to left so the others stay in place, then look at the bar before you finish.',
@@ -1478,6 +1479,7 @@ class BobDuo {
       const kinds = kindsOf(steps);
       const from = this.now();
       const earlier = task.stake;
+      const before = this.front?.() || "";
       call.output = String(
         (await this.act(steps, false, {
           pick: (step, items) => this.pick(task, step, items),
@@ -1518,8 +1520,15 @@ class BobDuo {
         // Words he typed are there or the step would say so; a click has to have moved something besides its button.
         (calm?.changed !== false || typed)
       ) {
-        // Said ahead of pages it hadn't seen: a quick look whether it really came out that way.
-        if (!said || (await this.finished(task, finish))) call.finish = finish;
+        // A quick look whether it really came out that way: a page he hadn't seen, or a click that only brought a window forward
+        // (Jon, 12/27: "I initially reported it done before checking"). What pays or sends gets its own look, below.
+        const own = task.stake !== earlier && this.settles[task.stake?.kind];
+        if (
+          (!said && (typed || !this.link.pick)) ||
+          own ||
+          (await this.finished(task, finish))
+        )
+          call.finish = finish;
         else
           call.output +=
             " It may not be finished yet: check the new picture before you say so.";
@@ -1541,6 +1550,11 @@ class BobDuo {
         else if (unsure && calm)
           call.output += ` Still nothing after ${(calm.ms / 1000).toFixed(1)} s.`;
       }
+      // The first click on an app that wasn't in front often only brings it there.
+      const after = this.front?.() || "";
+      if (!call.finish && kinds.includes("click") && before && after)
+        if (after !== before)
+          call.output += ` ${after} came to the front with that, and that may be all the click did. If what he wanted isn't open yet, click it once more.`;
       // It pays, sends or signs: how it came out decides what he says, not the first look at it.
       const { stake } = task;
       if (stake && stake !== earlier && this.settles[stake.kind]) {
@@ -1559,7 +1573,11 @@ class BobDuo {
         // What the bar was to say was written before it went through.
         if (
           ["working", "failed", "needs"].includes(stake.state) ||
-          this.now() - stake.at > LONG_WAIT
+          this.now() - stake.at > LONG_WAIT ||
+          (stake.state !== "through" &&
+            call.finish &&
+            this.link.pick &&
+            !(await this.finished(task, finish)))
         )
           call.finish = undefined;
       }
