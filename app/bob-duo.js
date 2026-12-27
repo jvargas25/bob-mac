@@ -222,7 +222,18 @@ const ITSELF = "(the control for exactly that, not one that only leads there)";
 const SURE = 0.8;
 const DONE = 0.6;
 // Less than this, and nothing he said leads to sending, paying or deleting: it isn't done.
+// On 18 cases with the real model (12/27): what he'd asked for 0.22 to 0.98, what he hadn't 0 to 0.11.
 const ASKED = 0.2;
+const COOKIES = /cookie|^(?:accept|reject|decline|allow|deny) all$/i;
+const PLAINLY = {
+  send: /\b(?:send|submit|post|publish|share|reply|tweet)\b/i,
+  pay: /\b(?:pay|buy|order|book|purchase|check ?out|reserve)\b/i,
+  delete: /\b(?:delete|remove|trash|erase|discard|close|get rid of|clear)\b/i,
+  move: /\b(?:move|rename|put|file)\b/i,
+  run: /\brun\b/i,
+  agree: /\b(?:agree|accept|allow|approve|install|sign|reject|update)\b/i,
+};
+const NOT = /\b(?:don['’]?t|do not|not|never|without|before|until|draft)\b/i;
 const UNASKED = /didn’t ask for that/;
 // How long the last click of a job gets to show (ms): it saves or sends something.
 const LAST = 1200;
@@ -1082,12 +1093,13 @@ class BobDuo {
       : null;
   }
   // Before something is sent, paid or deleted, with no question on his screen: did his own words lead to it? Only his words
-  // go along, never the page's. Once a job for each kind; no answer counts as yes, as he wanted.
+  // go along, never the page's. Once a job for each kind; no answer, and only plain words of his will do.
   async vouch({ step, item, kind }) {
     const { task } = this;
     if (!task || !this.link.pick || task.vouched?.includes(kind)) return true;
-    // Closing a tab deletes nothing.
+    // Closing a tab deletes nothing, and a cookie banner is in the way of everything.
     if (step.action === "press" && /^primary\+w$/i.test(step.text)) return true;
+    if (kind === "agree" && COOKIES.test(item?.name || "")) return true;
     const his = `${this.user}: `;
     const said = [
       ...this.earlier
@@ -1096,22 +1108,30 @@ class BobDuo {
       ...this.lines.filter((l) => l.who === "him").map((l) => l.text.trim()),
     ].slice(-20);
     if (task.said && !said.at(-1)?.includes(task.said)) said.push(task.said);
-    let r;
-    try {
-      r = await this.link.pick(
-        {
-          job: said.join("\n").slice(-4000),
-          act: {
-            kind,
-            name: item?.name || (step.action === "press" ? step.text : ""),
+    const ask = () =>
+      this.link
+        .pick(
+          {
+            job: said.join("\n").slice(-4000),
+            act: {
+              kind,
+              name: item?.name || (step.action === "press" ? step.text : ""),
+            },
           },
-        },
-        task.controller.signal,
+          task.controller.signal,
+        )
+        .catch(() => null);
+    let r = await ask();
+    if (r?.asked == null) r = await ask();
+    if (r?.asked == null) {
+      // Nobody to ask: only what his newest words plainly say.
+      const plain =
+        PLAINLY[kind]?.test(said.at(-1) || "") && !NOT.test(said.at(-1));
+      this.log(
+        `asked? ${kind}: no answer, ${plain ? "he said so" : "not done"}`,
       );
-    } catch {
-      return true;
+      return !!plain;
     }
-    if (r?.asked == null) return true;
     this.log(`asked? ${kind} ${r.ms} ms, ${Number(r.asked).toFixed(2)}`);
     if (r.asked < ASKED) return false;
     task.vouched = [...(task.vouched || []), kind];

@@ -144,7 +144,7 @@ finishing and sending it. Also, I don't like the permission dialogues. I don't w
   also for numbers, saved routines and file moves; choosing something else in Preferences brings questions back. In their
   place, before a step that sends, pays, deletes, runs or agrees, the app asks the dashboard whether his own words led to it
   (`vouch` in `app/bob-duo.js`; his words only, never the page's). Under 0.2 it isn't done, and Bob says what's ready. No
-  answer counts as yes. The log: `duo asked? send 210 ms, 0.96`.
+  answer, twice: only when his newest words plainly say it ("send it"). The log: `duo asked? send 210 ms, 0.96`.
 - **He speaks when there's something to say.** What a job ended on with `finish` shows in the bar and isn't spoken; Bob's
   voice only gets a quiet note. Answers, trouble and questions are still said.
 - **Dictation.** When his words go on a page (`DICTATES`), Bob waits for a 0.8 s gap instead of 0.12, types each piece at the

@@ -1183,15 +1183,24 @@ test("nothing asks him, but what sends or pays has to come from his own words", 
     /nothing he said asks for something to be sent/,
   );
   assert.deepEqual(out.paused, [], "the job goes on");
-  // No answer from the check: as he asked.
-  bot.task = { controller: new AbortController() };
+  // No answer from the check, twice: only what he plainly said.
+  let tries = 0;
   bot.link.pick = async () => {
+    tries++;
     throw Error("offline");
   };
-  assert.equal(
-    await bot.vouch({ step: { action: "click" }, kind: "pay" }),
-    true,
-  );
+  const plainly = (said, kind) => {
+    bot.lines = [{ who: "him", text: said, seen: 0 }];
+    bot.task = { controller: new AbortController(), said };
+    return bot.vouch({ step: { action: "click" }, kind });
+  };
+  assert.equal(await plainly("Okay, send it.", "send"), true);
+  assert.equal(tries, 2);
+  assert.equal(await plainly("Write it, but don't send it.", "send"), false);
+  assert.equal(await plainly("Find my flight number.", "pay"), false);
+  bot.task = { controller: new AbortController(), said: "Read me the news" };
+  const banner = { step: { action: "click" }, item: { name: "Accept all" } };
+  assert.equal(await bot.vouch({ ...banner, kind: "agree" }), true);
   bot.task = null;
   bot.close();
 });
