@@ -147,6 +147,72 @@ test("the answer stream hands each face.answer over and skips the rest", async (
   assert.deepEqual(got, [{ id: "a1", call_id: "c1", text: "Done" }]);
 });
 
+test("a job from the phone is heard on the same line, and a line that went quiet is opened again", async () => {
+  const enc = new TextEncoder();
+  let opened = 0;
+  const fetch = async (_url, { signal }) => {
+    opened++;
+    return {
+      ok: true,
+      status: 200,
+      body: new ReadableStream({
+        start(c) {
+          signal.addEventListener("abort", () => c.error(signal.reason));
+          c.enqueue(
+            enc.encode(
+              `event: face.handoff\ndata: {"id":"h${opened}"}\n\nevent: constructor\ndata: {}\n\n`,
+            ),
+          );
+        },
+      }),
+    };
+  };
+  const got = [];
+  const answers = [];
+  const keep = setInterval(() => {}, 5);
+  const stop = new BobLink({
+    url: "https://d.example.com",
+    token: "t",
+    fetch,
+  }).events((a) => answers.push(a), {
+    wait: 1,
+    silent: 20,
+    on: { "face.handoff": (h) => got.push(h.id) },
+  });
+  while (got.length < 2) await new Promise((r) => setTimeout(r, 5));
+  stop();
+  clearInterval(keep);
+  assert.deepEqual(got.slice(0, 2), ["h1", "h2"]);
+  assert.deepEqual(answers, []);
+});
+
+test("handing a job over and taking one", async () => {
+  const calls = [];
+  const link = new BobLink({
+    url: "https://d.example.com",
+    token: "t",
+    fetch: async (url, { method, body }) => {
+      calls.push([method, new URL(url).pathname, JSON.parse(body)]);
+      return calls.length < 4
+        ? { ok: true, status: 200, json: async () => ({ job: "Book it" }) }
+        : {
+            ok: false,
+            status: 409,
+            json: async () => ({ error: "His phone isn’t reachable." }),
+          };
+    },
+  });
+  await link.handoff("Book it", "He wants 7 PM.");
+  assert.deepEqual(await link.take("a/b"), { job: "Book it" });
+  await link.take("h2", "his Mac is locked");
+  await assert.rejects(link.handoff("Book it", ""), /isn’t reachable/);
+  assert.deepEqual(calls.slice(0, 3), [
+    ["POST", "/api/face/handoff", { job: "Book it", brief: "He wants 7 PM." }],
+    ["POST", "/api/face/handoff/a%2Fb/take", {}],
+    ["POST", "/api/face/handoff/h2/take", { refuse: "his Mac is locked" }],
+  ]);
+});
+
 // ---------- Bob's session ----------
 
 class Socket extends EventEmitter {

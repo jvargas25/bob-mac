@@ -12,6 +12,7 @@ const {
   clipboard,
   ClipboardItem,
   nativeImage,
+  powerMonitor,
   shell,
 } = require("electron");
 // The request must survive failed session detection. Exit before registering
@@ -563,6 +564,11 @@ async function checkForUpdates() {
 function write(next) {
   fs.writeFileSync(configPath, JSON.stringify(next), { mode: 0o600 });
   config = next;
+  try {
+    listenForHandoffs();
+  } catch {
+    // No key to read: no line to the dashboard, and nothing to say about it here.
+  }
 }
 // The text of a setting's window never decides more than that setting.
 function change(name, value) {
@@ -1144,6 +1150,45 @@ function listenNow() {
   previous = driver.active?.();
   bar.showInactive();
   ui("listen");
+}
+// Jon, 12/27: a job Bob on the phone hands to this Mac. The dashboard says so on a line that's open as long as the app is;
+// the conversation opens here by itself and starts on it. (From here to the phone: hand_to_phone in app/bob-duo.js.)
+let handoffs = null;
+let handoffsReady = false;
+function listenForHandoffs() {
+  if (!handoffsReady) return;
+  const token =
+    provider() === "bob" && config.bobSecret && duo() && !waylandOnly
+      ? apiKey()
+      : "";
+  const line = token && `${config.bobUrl || ""} ${token}`;
+  if (handoffs?.line === line) return;
+  handoffs?.stop();
+  handoffs = null;
+  if (!line) return;
+  const link = new BobLink({ url: config.bobUrl, token });
+  const stop = link.events(() => {}, {
+    on: {
+      "face.handoff": ({ id }) =>
+        takeHandoff(link, id).catch((error) =>
+          link.log(`handoff: ${error.message}`),
+        ),
+    },
+  });
+  handoffs = { line, stop };
+}
+async function takeHandoff(link, id) {
+  const locked = powerMonitor.getSystemIdleState?.(60) === "locked";
+  if (locked) return link.take(id, "his Mac is locked");
+  if (config.voice === false || setup?.trial)
+    return link.take(id, "voice is off in Bob on his Mac");
+  const job = await link.take(id);
+  link.log("handoff taken");
+  if (!voice && !busy) listenNow();
+  // The conversation opens in a moment; the job doesn't wait for the microphone.
+  for (let i = 0; i < 100 && !live?.takeOver; i++) await delay(50);
+  if (!live?.takeOver) throw Error("the conversation didn’t open");
+  live.takeOver(job);
 }
 // The bar stays above other windows, so it would cover GNOME's dialog.
 async function share() {
@@ -2718,6 +2763,14 @@ else
       else open();
     };
     hotkey = new Hotkey(globalShortcut, toggle);
+    handoffsReady = true;
+    listenForHandoffs();
+    powerMonitor.on?.("resume", () => {
+      // The old line may have died while the Mac slept.
+      handoffs?.stop();
+      handoffs = null;
+      listenForHandoffs();
+    });
     // GNOME and the Wayland-only mode set their shortcut in the desktop.
     if (!driver.gnome && !waylandOnly)
       hotkey.start(config.shortcut).then((value) => {

@@ -155,6 +155,21 @@ finishing and sending it. Also, I don't like the permission dialogues. I don't w
 - **What he opened or made** goes along with every job, so "close the tabs you made" means those and no others. That list,
   what was done and the last of the talk carry over to the next conversation for two hours, in memory only.
 
+### Handing a job to the phone, and back
+
+Jon, 12/27: "On my Mac, I could say, 'Hey, hand this off to Bob on my phone.' Conversation starts on my phone: screen use, all
+context it needs, and then it finishes up. It could go both ways."
+
+- **To the phone:** the hands' `hand_to_phone` tool writes what is left to do; `story()` in `app/bob-duo.js` adds what was done
+  here, what they read, and what was said. `POST /api/face/handoff` on the dashboard answers once a conversation has opened on
+  his phone; this one then stands by. If the phone can't be reached, Bob says why and the conversation goes on.
+- **From the phone:** the app keeps the dashboard's event line open while it runs (`listenForHandoffs` in `app/main.js`), so
+  `face.handoff` reaches it when Bob isn't listening. It takes the job (or refuses: the Mac is locked, voice is off), opens a
+  conversation, and `takeOver` starts on the job with what happened there as Bob's own memory.
+- **The line** says something every 25 s; after 70 s of nothing, or when the Mac wakes, it's opened again.
+- The job and its story go through the dashboard's memory only (ten minutes, taken once). The logs say `handoff taken`, never
+  what it was.
+
 ## Files
 
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the

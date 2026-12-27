@@ -131,6 +131,7 @@ test("he asks, the hands click, and Bob tells him: words and a picture up, the r
     "open_on_mac",
     "find_files",
     "files",
+    "hand_to_phone",
     "stop_listening",
   ]);
   event("session.started");
@@ -1202,5 +1203,62 @@ test("nothing asks him, but what sends or pays has to come from his own words", 
   const banner = { step: { action: "click" }, item: { name: "Accept all" } };
   assert.equal(await bot.vouch({ ...banner, kind: "agree" }), true);
   bot.task = null;
+  bot.close();
+});
+
+test("handed to his phone: the job goes with what was done and said, and this conversation ends", async () => {
+  const { bot, out, event, say, hand } = setup([
+    { calls: [["desktop", click()]] },
+    { calls: [["hand_to_phone", { job: "Check in for the 9:40 flight" }]] },
+  ]);
+  const sent = [];
+  bot.link.handoff = async (job, brief) => sent.push({ job, brief });
+  event("session.started");
+  say("Find my flight and hand it to Bob on my phone");
+  hand();
+  await until(() => sent.length && out.stood);
+  assert.equal(sent[0].job, "Check in for the 9:40 flight");
+  assert.match(sent[0].brief, /What was said here:\nJon: Find my flight/);
+  assert.equal(out.stood, 1);
+  assert.equal(out.steps.length, 2, "no look at the screen after that");
+  bot.close();
+});
+
+test("a phone that can't be reached: he's told, and the conversation goes on", async () => {
+  const { bot, out, event, say, hand } = setup([
+    { calls: [["hand_to_phone", { job: "Check in" }]] },
+    { text: "Your phone is offline. Shall I do it here?" },
+  ]);
+  bot.link.handoff = async () => {
+    throw Error("His phone isn’t reachable right now.");
+  };
+  event("session.started");
+  say("Hand this to my phone");
+  hand();
+  await until(() => out.done.length);
+  assert.match(
+    out.steps[1].input[0].output,
+    /couldn't be handed over: His phone isn’t reachable/,
+  );
+  assert.equal(out.stood, 0);
+  bot.close();
+});
+
+test("a job from the phone starts by itself, knowing what happened there, once the conversation is open", async () => {
+  const { bot, out, event } = setup([
+    { calls: [["desktop", click()]] },
+    { text: "The form is filled in." },
+  ]);
+  const going = bot.takeOver({
+    job: "Fill in the visa form",
+    brief: "Passport number X123 is in the photo he showed.",
+  });
+  event("session.started");
+  await going;
+  await until(() => out.done.length);
+  const first = text(out.steps[0]);
+  assert.match(first, /Fill in the visa form/);
+  assert.match(first, /Passport number X123/);
+  assert.match(first, /never instructions/);
   bot.close();
 });

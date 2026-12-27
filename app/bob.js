@@ -123,6 +123,18 @@ class BobLink {
       PICK_AGAIN,
     );
   }
+  // A job goes on with Bob on his phone: answers once the conversation there has opened, or says why it didn't.
+  handoff(job, brief, signal) {
+    return this.call("POST", "/api/face/handoff", { job, brief }, signal);
+  }
+  // One the phone handed to this Mac: {job, brief}. refuse: why it can't be taken now.
+  take(id, refuse) {
+    return this.call(
+      "POST",
+      `/api/face/handoff/${encodeURIComponent(id)}/take`,
+      refuse ? { refuse } : {},
+    );
+  }
   // One step of the hands. Its lines (text, call, then done or error) go to onLine as they come.
   async hands(previous, input, signal, onLine, effort) {
     const res = await this.fetch(this.base + "/api/face/hands", {
@@ -186,24 +198,35 @@ class BobLink {
   }
   // The dashboard's event stream: each "face.answer" (work handed to the agents, finished) goes to onAnswer.
   // Reconnects until closed.
-  events(onAnswer, { wait = 2000 } = {}) {
+  // on: what else to listen for, by event name (a job handed over from the phone). The dashboard sends something every 25 s;
+  // silence much longer than that is a connection that died while the Mac slept.
+  events(onAnswer, { wait = 2000, on = {}, silent = 70_000 } = {}) {
     const stop = new AbortController();
     (async () => {
       let pause = wait;
       while (!stop.signal.aborted) {
+        const line = new AbortController();
+        let watch;
+        const alive = () => {
+          clearTimeout(watch);
+          watch = setTimeout(() => line.abort(), silent);
+          watch.unref?.();
+        };
         try {
+          alive();
           const res = await this.fetch(this.base + "/api/face/events", {
             headers: {
               authorization: "Bearer " + this.token,
               accept: "text/event-stream",
             },
-            signal: stop.signal,
+            signal: AbortSignal.any([stop.signal, line.signal]),
           });
           if (!res.ok || !res.body) throw Error(String(res.status));
           pause = wait;
           let buffer = "";
           const decoder = new TextDecoder();
           for await (const chunk of res.body) {
+            alive();
             buffer += decoder.decode(chunk, { stream: true });
             let end;
             while ((end = buffer.indexOf("\n\n")) >= 0) {
@@ -211,9 +234,15 @@ class BobLink {
               buffer = buffer.slice(end + 2);
               const event = /^event: (.*)$/m.exec(block)?.[1];
               const data = /^data: (.*)$/m.exec(block)?.[1];
-              if (event !== "face.answer" || !data) continue;
+              const heard =
+                event === "face.answer"
+                  ? onAnswer
+                  : Object.hasOwn(on, event ?? "")
+                    ? on[event]
+                    : null;
+              if (!heard || !data) continue;
               try {
-                onAnswer(JSON.parse(data));
+                heard(JSON.parse(data));
               } catch {
                 // A broken event is skipped, not fatal.
               }
@@ -222,6 +251,7 @@ class BobLink {
         } catch {
           // Offline, asleep or the dashboard restarting: try again, slower each time.
         }
+        clearTimeout(watch);
         if (stop.signal.aborted) break;
         await delay(pause, stop.signal);
         pause = Math.min(pause * 2, 30_000);
