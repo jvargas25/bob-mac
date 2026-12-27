@@ -1365,3 +1365,24 @@ test("a job from the phone sends or pays only when his own words there asked for
   bot.task = null;
   bot.close();
 });
+
+test("a dashboard that takes fewer of the Mac's tools gets the first ones, so he can still work", async () => {
+  const { bot, out } = setup([{ text: "Done." }], {
+    screenTask: async () => "ok",
+  });
+  await bot.ready;
+  assert.equal(out.tools.length, 9, "with Astra");
+  const start = bot.link.handsStart;
+  bot.link.handsStart = async (tools, note) => {
+    if (tools.length > 8) throw Error("client_tools: 8 at most.");
+    return start(tools, note);
+  };
+  await bot.warm();
+  assert.equal(out.tools.length, 8);
+  assert.ok(!out.tools.includes("ask_astra") && out.tools.includes("desktop"));
+  bot.link.handsStart = async () => {
+    throw Error("The dashboard is asleep");
+  };
+  await assert.rejects(bot.warm(), /The dashboard is asleep/);
+  bot.close();
+});

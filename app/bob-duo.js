@@ -396,20 +396,25 @@ class BobDuo {
   }
   // Bob's card and tools, loaded on the dashboard before he asks for anything.
   warm() {
-    this.ready = this.link
-      .handsStart(
-        this.screenTask ? [...MAC, astraTool] : MAC,
-        [
-          NOTE,
-          this.browser &&
-            `${this.user}'s browser is ${this.browser}. "My browser", "the browser", a site or a search all mean that one: open pages there, look for his tabs there, and never open another browser unless he names it.`,
-          this.preferences,
-        ]
-          .filter(Boolean)
-          .join("\n")
-          .slice(0, 9000),
-        AbortSignal.timeout(20000),
-      )
+    const tools = this.screenTask ? [...MAC, astraTool] : MAC;
+    const note = [
+      NOTE,
+      this.browser &&
+        `${this.user}'s browser is ${this.browser}. "My browser", "the browser", a site or a search all mean that one: open pages there, look for his tabs there, and never open another browser unless he names it.`,
+      this.preferences,
+    ]
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, 9000);
+    const start = (list) =>
+      this.link.handsStart(list, note, AbortSignal.timeout(20000));
+    this.ready = start(tools)
+      // A dashboard that takes fewer of the Mac's own tools: the first ones do nearly everything.
+      .catch((error) => {
+        const most = Number(/(\d+) at most/.exec(error.message)?.[1]);
+        if (!most || most >= tools.length) throw error;
+        return start(tools.slice(0, most));
+      })
       .then((r) => {
         if (typeof r?.name === "string" && r.name) this.user = r.name;
         return r;
