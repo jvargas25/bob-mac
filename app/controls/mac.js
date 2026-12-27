@@ -1,5 +1,6 @@
 // Worker only. AX identities are retained locally. No window titles, field
-// contents, AXValue attributes or native pointers leave this adapter.
+// contents or native pointers leave this adapter. AXValue is only read from a
+// pop-up button without a label, where it's the choice written on the button.
 const { randomUUID } = require("node:crypto");
 const { cleanName } = require("./map");
 
@@ -12,6 +13,11 @@ const roles = new Map([
   ["AXRadioButton", "radio"],
   ["AXMenuItem", "menuitem"],
   ["AXSwitch", "switch"],
+  // Fields by their label or hint, so words can go to one that wasn't on the screen yet. Never what's in them.
+  ["AXTextField", "field"],
+  ["AXTextArea", "field"],
+  ["AXComboBox", "field"],
+  ["AXPopUpButton", "list"],
 ]);
 const containers = new Set([
   "AXGroup",
@@ -173,11 +179,14 @@ function createAdapter(lib) {
         // process. Limit individual application/element calls instead.
         if (owner <= 0 || owner === process.pid || timeout(app, 0.04))
           return null;
+        // Asking an app its role is how Chrome and its kin learn that someone reads their pages' buttons, and start
+        // listing them.
         const [front, hidden, win] = read(
           app,
           "AXFrontmost",
           "AXHidden",
           "AXFocusedWindow",
+          "AXRole",
         );
         if (
           flag(front) !== true ||
@@ -248,13 +257,16 @@ function createAdapter(lib) {
         }
         if (!roles.has(role) || flag(enabled) !== true) return null;
         // Only request labels on known controls. Never visit a field's children.
-        const [parent, pos, size, title, description] = read(
+        const field = roles.get(role) === "field";
+        const [parent, pos, size, title, description, hint] = read(
           el,
           "AXWindow",
           "AXPosition",
           "AXSize",
           "AXTitle",
           "AXDescription",
+          ...(field ? ["AXPlaceholderValue"] : []),
+          ...(role === "AXPopUpButton" ? ["AXValue"] : []),
         );
         if (pid(parent) !== owner || !equal(win, parent)) return null;
         const box = bounds(pos, size);
@@ -266,7 +278,9 @@ function createAdapter(lib) {
           box.y + box.height > rect.y + rect.height
         )
           return null;
-        const name = cleanName(string(title) || string(description));
+        const name = cleanName(
+          string(title) || string(description) || string(hint),
+        );
         if (!name) return null;
         // System-wide AX hit testing respects z order, including other apps.
         if (!hitControl(el, box.x + box.width / 2, box.y + box.height / 2))

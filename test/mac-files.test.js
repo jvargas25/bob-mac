@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { MacFiles } = require("../app/mac-files");
+const { MacFiles, worked } = require("../app/mac-files");
 
 function home() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bob-home-"));
@@ -200,4 +200,45 @@ test("several with the same name: the newest, and the others are named", async (
     said,
     /Documents\/Invoice 2\.pdf is there.*Others with a similar name: Invoice 1\.pdf/,
   );
+});
+
+test("downloaded, put away and renamed in one call: only the file this job downloaded, with his OK first", async () => {
+  const h = home();
+  h.put("Downloads/Other.pdf", "x".repeat(900));
+  await new Promise((r) => setTimeout(r, 30));
+  const f = h.files({ wait: async () => {} });
+  const args = {
+    action: "wait_download",
+    to: "Documents/Taxes",
+    name: "June",
+  };
+  const job = { since: Date.now() - 10 };
+  h.put("Downloads/Savings-2025-Jun.pdf");
+  assert.match(
+    await f.run(args, null, job),
+    /no folder Documents\/Taxes.*make_folder/,
+  );
+  // His no leaves nothing behind, not even the folder.
+  const no = h.files({ wait: async () => {}, confirm: async () => false });
+  assert.match(
+    await no.run({ ...args, make_folder: true }, null, job),
+    /didn't allow it/,
+  );
+  assert.ok(!h.has("Documents/Taxes"));
+  const said = await f.run({ ...args, make_folder: true }, null, job);
+  assert.match(said, /^Moved, and checked: Documents\/Taxes\/June\.pdf/);
+  assert.equal(worked(args, said), true);
+  assert.deepEqual(h.asked, [
+    "Savings-2025-Jun.pdf\nDownloads → Documents/Taxes\nas June.pdf",
+  ]);
+  assert.ok(h.has("Downloads/Other.pdf"), "the older one stays");
+  // Two arrived: it says so instead of guessing.
+  h.put("Downloads/a.pdf");
+  h.put("Downloads/b.pdf");
+  const both = { action: "wait_download", to: "Documents" };
+  const told = await f.run(both, null, job);
+  assert.match(told, /^Downloaded: .*Nothing was moved: several arrived/);
+  assert.equal(worked(both, told), false, "so he can't say it's done");
+  assert.equal(worked({ action: "wait_download" }, told), true);
+  assert.ok(h.has("Downloads/a.pdf") && h.has("Downloads/b.pdf"));
 });

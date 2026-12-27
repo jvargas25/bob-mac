@@ -48,6 +48,47 @@ function matchLabel(words, target, width, height) {
   return matches.length === 1 ? matches[0] : null;
 }
 
+// The one place on the screen with exactly these words, somewhere in a line: an email's subject, a file's name. Where
+// their middle is, 0 to 1000, or null when they aren't there or are there twice. Short words turn up by chance, so one
+// word needs five letters.
+function findPhrase(words, target, width, height) {
+  const clean = (text) =>
+    String(text)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const wanted = clean(target).split(" ").filter(Boolean);
+  if (/[^\x00-\x7f]/.test(target) || wanted.join("").length < 5) return null;
+  // Words in reading order; one the reader split or joined with a mark counts as its parts.
+  const list = words.flatMap((w) =>
+    clean(w.text)
+      .split(" ")
+      .filter(Boolean)
+      .map((text) => ({ text, rect: w.rect, confidence: w.confidence })),
+  );
+  const found = [];
+  for (let i = 0; i + wanted.length <= list.length; i++) {
+    const part = list.slice(i, i + wanted.length);
+    if (!part.every((w, n) => w.text === wanted[n] && w.confidence >= 0.6))
+      continue;
+    const rects = part.map((w) => w.rect);
+    const [top, bottom] = [
+      Math.min(...rects.map((r) => r.top)),
+      Math.max(...rects.map((r) => r.bottom)),
+    ];
+    const tall = Math.max(...rects.map((r) => r.bottom - r.top));
+    // One line, without a gap a column would leave.
+    if (bottom - top > tall * 1.8) continue;
+    if (rects.some((r, n) => n && r.left - rects[n - 1].right > tall * 2))
+      continue;
+    found.push({
+      x: Math.round((500 * (rects[0].left + rects.at(-1).right)) / width),
+      y: Math.round((500 * (top + bottom)) / height),
+    });
+  }
+  return found.length === 1 ? found[0] : null;
+}
+
 function decodeFrame(frame) {
   const { nativeImage } = require("electron");
   const img = nativeImage.createFromDataURL(frame);
@@ -163,6 +204,7 @@ class LabelPool {
           width: request.width,
           height: request.height,
           data: request.data,
+          ...(request.plain ? { plain: true } : {}),
         });
       } catch {
         this.dropWorker(true);
@@ -195,7 +237,8 @@ class LabelPool {
     for (const id of [...this.pending.keys()]) this.finish(id, null);
   }
 
-  read(frame, signal) {
+  // plain: any words on the screen, not only light ones on a colored button.
+  read(frame, signal, plain = false) {
     if (!frame || signal?.aborted) return Promise.resolve(null);
     let image;
     try {
@@ -204,12 +247,22 @@ class LabelPool {
       return Promise.resolve(null);
     }
     if (!image) return Promise.resolve(null);
-    const { width, height, data } = image;
+    return this.enqueue(image, signal, plain);
+  }
+
+  // Loads the reader before it's needed, on a scrap of white.
+  warm() {
+    if (this.worker) return Promise.resolve(null);
+    const data = new Uint8Array(32 * 32 * 4).fill(255);
+    return this.enqueue({ width: 32, height: 32, data }, null, true);
+  }
+
+  enqueue({ width, height, data }, signal, plain) {
     if (!width || !height || width * height > MAX_PIXELS)
       return Promise.resolve(null);
     return new Promise((resolve) => {
       const id = ++this.nextId;
-      const request = { id, resolve, width, height, data, signal };
+      const request = { id, resolve, width, height, data, signal, plain };
       request.abort = () => this.cancel(id);
       request.timer = setTimeout(() => this.cancel(id), this.timeout);
       this.pending.set(id, request);
@@ -234,10 +287,15 @@ class LabelPool {
 let pool;
 
 // Resolve the OCR words of one frame, or null.
-function readWords(frame, signal) {
+function readWords(frame, signal, plain) {
   if (!frame || signal?.aborted) return Promise.resolve(null);
   if (!pool) pool = new LabelPool();
-  return pool.read(frame, signal);
+  return pool.read(frame, signal, plain);
+}
+
+function warmWords() {
+  pool ||= new LabelPool();
+  return pool.warm();
 }
 
 function closeLabelWorker() {
@@ -254,7 +312,9 @@ function readLabel(frame, target, signal, read = readWords) {
 
 module.exports = {
   matchLabel,
+  findPhrase,
   readWords,
+  warmWords,
   readLabel,
   LabelPool,
   closeLabelWorker,

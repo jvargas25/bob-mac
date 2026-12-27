@@ -295,12 +295,25 @@ const tool = {
     },
   },
 };
-function validate(steps) {
-  if (!Array.isArray(steps) || !steps.length || steps.length > maxSteps)
-    throw Error(`Expected 1–${maxSteps} actions`);
+// named: the quick engine may say which button instead of where, for one that isn't on the screen yet (app/ahead.js).
+function validate(steps, { max = maxSteps, named = false } = {}) {
+  if (!Array.isArray(steps) || !steps.length || steps.length > max)
+    throw Error(`Expected 1–${max} actions`);
   for (const s of steps) {
     if (!s || !actions.includes(s.action)) throw Error("Unsupported action");
     const { action: a, x, y, w, h } = s;
+    if (s.name != null) {
+      if (
+        !named ||
+        !a.includes("click") ||
+        typeof s.name !== "string" ||
+        !s.name.trim() ||
+        s.name.length > 120
+      )
+        throw Error("Invalid name");
+      // Both: where it is in the picture is what counts.
+      if (x != null || y != null) delete s.name;
+    }
     if (
       ["open", "type", "press", "label"].includes(a) &&
       (typeof s.text !== "string" || !s.text || s.text.length > 5000)

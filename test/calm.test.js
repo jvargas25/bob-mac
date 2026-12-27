@@ -9,6 +9,8 @@ const {
   share,
   empty,
   patience,
+  without,
+  under,
 } = require("../app/calm");
 
 // A page in the small gray size: boxes are in those squares.
@@ -85,4 +87,78 @@ test("patience by what was done, and the picture in gray", () => {
   assert.deepEqual([...gray([255, 255, 255, 255, 0, 0, 0, 255])], [255, 0]);
   assert.equal(share(old, old), 0);
   assert.equal(share(null, old), 1);
+});
+
+test("a choice from a list: it closing isn't the answer, what the choice does is", async () => {
+  // The list closes at once; the results come in half a second later.
+  const { look, clock } = screen([0, old], [560, fresh]);
+  const quick = await calm(look, menu, { first: 800 }, clock);
+  assert.ok(quick.ms < 300, "without closes he'd look at the old results");
+  const again = screen([0, old], [560, fresh]);
+  const r = await calm(
+    again.look,
+    menu,
+    { first: 800, closes: true },
+    again.clock,
+  );
+  assert.deepEqual([r.changed, r.ms >= 560 && r.ms <= 900], [true, true]);
+  // Nothing more comes of it: not longer than a slow page.
+  const only = screen([0, old]);
+  const n = await calm(
+    only.look,
+    menu,
+    { first: 800, closes: true },
+    only.clock,
+  );
+  assert.ok(n.ms >= 760 && n.ms <= 860, `${n.ms} ms`);
+});
+
+test("his own words in a field aren't a page turning, but suggestions under it are", () => {
+  // In thousandths of the screen, as the app names places. In squares: 40 to 200 across, 230 to 244 down.
+  const [w, h] = [SIZE.w / 1000, SIZE.h / 1000];
+  const field = { left: 40 / w, top: 230 / h, w: 160 / w, h: 14 / h };
+  const next = { ...field, top: 262 / h };
+  const typed = page(
+    ...text,
+    [40, 230, 160, 2, 0],
+    [40, 242, 160, 2, 0],
+    [46, 234, 90, 6, 40],
+  );
+  assert.equal(turned(old, without(old, typed, [field])), false);
+  assert.equal(under(old, typed, [field]), false);
+  // The list lies over the next field, which he typed in too (12/26: a trip saved without its city).
+  const label = [40, 252, 60, 5, 60];
+  const form = page(...text, label);
+  const list = page(...text, [40, 247, 160, 1, 200], [46, 262, 60, 6, 40]);
+  assert.equal(turned(form, without(form, list, [field, next])), false);
+  assert.equal(under(form, list, [field, next]), true);
+  // A drop-down list has closed again.
+  assert.equal(under(form, list, [{ ...field, role: "list" }]), false);
+  assert.equal(without(old, typed), typed);
+});
+
+test("a small Saved beside the button ends the wait, as something little; a blinking cursor doesn't", async () => {
+  // The button he pressed, in thousandths; in squares 40 to 90 across, 250 to 262 down.
+  const spot = {
+    left: 40 / 0.48,
+    top: 250 / 0.3,
+    w: 50 / 0.48,
+    h: 12 / 0.3,
+  };
+  const y = 256 / 0.3;
+  const saved = page(...text, [100, 254, 30, 4, 60]);
+  const go = async (picture, options = {}) => {
+    const { look, clock } = screen([0, old], [440, picture]);
+    return calm(look, old, { first: 1200, y, spot, ...options }, clock);
+  };
+  const r = await go(saved);
+  assert.deepEqual([r.changed, r.little], [false, true]);
+  assert.ok(r.ms >= 560 && r.ms <= 700, `${r.ms} ms`);
+  const cursor = await go(page(...text, [100, 254, 1, 6, 0]));
+  assert.deepEqual([cursor.little, cursor.ms >= 1200], [undefined, true]);
+  // Nor is the button's own outline.
+  const lit = await go(page(...text, [40, 249, 50, 1, 0], [40, 262, 50, 1, 0]));
+  assert.deepEqual([lit.little, lit.ms >= 1200], [undefined, true]);
+  const before = await go(saved, { spot: undefined });
+  assert.ok(before.ms >= 1200, "only where the app said which button");
 });

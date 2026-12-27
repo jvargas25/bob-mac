@@ -209,7 +209,9 @@ test("Chinese pointing leaves ambiguous, stale and compound requests alone", asy
 test("centered navigation buttons require approval before native activation", async () => {
   const { guard, events } = setup({ screen: ["before", "after"] });
   await guard.observe("before");
-  assert.deepEqual(await guard.before(click, noop), { pressed: true });
+  const before = await guard.before(click, noop);
+  assert.equal(before.pressed, true);
+  assert.equal(before.item.name, "Search");
   assert.deepEqual(events, ["ask", "press"]);
   assert.match(await guard.after(click, false), /screen changed/);
   assert.equal(guard.takeFrame(), "after");
@@ -712,4 +714,71 @@ test("the names on the controls come in the picture's pixels when he aims in tho
     await guard.observe("before", true, { w: 1440, h: 900 }),
     /\["button","Search",720,450\]/,
   );
+});
+test("the picture differs there, but the app says it's the same control: he goes on; never on another page", async () => {
+  const save = { ...button, id: "save", name: "Save" };
+  const other = { ...save, id: "other", name: "Cancel", y: 480 };
+  const make = (snapshot, more = {}) =>
+    setup({
+      ...quick,
+      // It looks different where he clicks: words he typed beside it.
+      patchMatches: () => false,
+      samePage: () => true,
+      snapshot,
+      screen: Array(9).fill("typed"),
+      ...more,
+    }).guard;
+  const try_ = async (guard, typed) => {
+    await guard.observe("before");
+    return guard.stillThere(click, false, typed);
+  };
+  assert.equal(await try_(make(() => view(save, other))), true);
+  // The same words, but another control now, or in another place, or twice.
+  let n = 0;
+  const swapped = () => view(n++ ? { ...save, id: "new" } : save);
+  assert.equal(await try_(make(swapped)), false);
+  n = 0;
+  const moved = () => view(n++ ? { ...save, y: 372 } : save);
+  assert.equal(await try_(make(moved)), false);
+  const twice = () => view(save, { ...other, name: "Save" });
+  assert.equal(await try_(make(twice)), false);
+  // The page turned: never, unless it only went dark.
+  const page = { samePage: () => false };
+  assert.equal(
+    await try_(
+      make(() => view(save), page),
+      [],
+    ),
+    false,
+  );
+  const dark = { samePage: () => false, recolored: () => true };
+  assert.equal(await try_(make(() => view(save), dark)), true);
+  // The fields he typed in go along, so his own words don't count.
+  let told;
+  const typed = [{ left: 1, top: 2, w: 3, h: 4 }];
+  await try_(
+    make(() => view(save), { samePage: (a, b, t) => ((told = t), true) }),
+    typed,
+  );
+  assert.equal(told, typed);
+});
+test("Tab goes to the field after it, when the app lists one there", async () => {
+  const field = (id, y) => ({ ...button, id, role: "field", name: id, y });
+  const controls = [
+    field("First", 300),
+    field("Last", 380),
+    { ...button, y: 460 },
+  ];
+  const { guard } = setup({ ...quick, snapshot: () => view(...controls) });
+  await guard.observe("before");
+  const map = await guard.chosen.map;
+  assert.equal(await guard.fieldAfter(map[0]), map[1]);
+  assert.equal(await guard.fieldAfter(map[1]), null, "a button isn't one");
+  assert.equal(await guard.fieldAfter(map[2]), null);
+});
+test("the quick engine gets places to use, not one click at a time", () => {
+  const list = controlMap(view(button), bounds);
+  assert.match(hints(list, { w: 1440, h: 900 }), /Use these places for clicks/);
+  assert.doesNotMatch(hints(list, { w: 1440, h: 900 }), /once, then check/);
+  assert.match(hints(list), /once, then check/);
 });

@@ -40,6 +40,32 @@ async function reply(res) {
   );
 }
 
+// Asks again when the first takes longer than ms; whichever answers first counts. Only for questions, never for something
+// that acts.
+const PICK_AGAIN = 1000;
+function sooner(ask, ms) {
+  return new Promise((resolve, reject) => {
+    let waiting = 0;
+    let timer;
+    const go = () => {
+      waiting++;
+      ask().then(
+        (answer) => {
+          clearTimeout(timer);
+          resolve(answer);
+        },
+        (error) => {
+          if (--waiting) return;
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    };
+    go();
+    timer = setTimeout(go, ms);
+  });
+}
+
 class BobLink {
   constructor({ url, token, fetch = globalThis.fetch }) {
     this.base = dashboardUrl(url);
@@ -87,6 +113,14 @@ class BobLink {
       "/api/face/hands/start",
       { client_tools: tools, client_instructions: instructions },
       signal,
+    );
+  }
+  // Which of the controls on this screen is the one a step named, and is the job done? {pick, sure, done, ms}.
+  // Usually a third of a second. One that takes much longer is asked again beside it, and the first answer counts.
+  pick(question, signal) {
+    return sooner(
+      () => this.call("POST", "/api/face/pick", question, signal),
+      PICK_AGAIN,
     );
   }
   // One step of the hands. Its lines (text, call, then done or error) go to onLine as they come.
@@ -235,4 +269,4 @@ async function pair({
   );
 }
 
-module.exports = { BobLink, pair, dashboardUrl, DEFAULT_URL };
+module.exports = { BobLink, pair, dashboardUrl, sooner, DEFAULT_URL };

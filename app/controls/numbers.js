@@ -1,5 +1,5 @@
 const { chineseCommands, spoken } = require("../commands");
-const { hit } = require("./map");
+const { hit, pressable } = require("./map");
 
 const words =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
@@ -124,7 +124,7 @@ class Numbers {
     if (command === "show") {
       this.clear();
       const { signal } = guard;
-      const items = await guard.map();
+      const items = (await guard.map()).filter(pressable);
       if (signal.aborted) return;
       const { points, targets } = layout(items, this.size());
       if (!targets.length)

@@ -98,17 +98,25 @@ const { frontApp } = require("./controls/front");
 const { Numbers, numberCommand } = require("./controls/numbers");
 const { platformAccess } = require("./controls/platform");
 const { pointTarget } = require("./controls/map");
-const { closeLabelWorker } = require("./pointing");
+const {
+  closeLabelWorker,
+  findPhrase,
+  readWords,
+  warmWords,
+} = require("./pointing");
+const { named: costly } = require("./controls/cost");
 const { isWorkflow, managesWorkflows, workflow } = require("./workflows");
 const {
   approve,
   patchMatches,
   sameSpot,
   samePage,
+  recolored,
   reviewing,
   reviewCount,
 } = require("./controls/review");
 const { patience } = require("./calm");
+const ahead = require("./ahead");
 const { paste } = require("./paste");
 const { portalDisplay, portalSource } = require("./gnome");
 const { Login, LOGIN_FLAG } = require("./login");
@@ -385,6 +393,7 @@ const guard = new Guard({
   patchMatches,
   sameSpot,
   samePage,
+  recolored,
 });
 // People who set up an earlier version keep the questions they chose then.
 function reviewMode() {
@@ -1429,9 +1438,10 @@ function progress(text) {
   ui("answering", text);
 }
 let executing;
-// careful: the quick engine's batches. It waits for each step to show, and never clicks what has changed meanwhile.
+// careful: the quick engine's batches. It waits for each step to show, and never clicks what has changed meanwhile. As an
+// object it can also find a button that was named before it was there: {pick, log}.
 async function act(steps, localOnly = false, careful = false) {
-  validate(steps);
+  validate(steps, careful ? { max: 14, named: true } : {});
   if (!steps.every((s) => ["label", "line", "box", "wait"].includes(s.action)))
     acted = true;
   return runBatch(steps, localOnly, undefined, careful);
@@ -1462,25 +1472,46 @@ async function keyboardTarget(signal) {
 // live video of the screen to watch.
 let didLast = null;
 let didAt = 0;
-async function calmed(step, first) {
+// Whether that was a choice from a list or a menu.
+let didChoose = false;
+// The control it pressed, when the app said which.
+let didPress = null;
+async function calmed(step, first, last) {
   if (compositor) return;
   // Nothing done yet: only whether the screen is at rest.
   step ||= didLast || { action: "move" };
+  // The end of a batch: he looks next, so what a choice did had better be there.
+  const closes = !!last && didChoose;
+  // A tick shows at once, and it did or the step would have said so.
+  if (last && ["checkbox", "radio", "switch"].includes(didPress?.role))
+    first = 150;
   const r = await media("calm", {
-    first: first ?? patience(step.action, step.text),
+    first: closes ? 800 : (first ?? patience(step.action, step.text)),
     ago: performance.now() - didAt,
     // A film never goes quiet; once is enough to find that out.
     max: guard.restless ? 700 : step.action === "wait" ? 3000 : 1800,
     // The place he clicked lights up at once; that isn't the answer yet.
     y: step.action.includes("click") ? step.y : undefined,
+    closes,
+    spot: last && didPress ? didPress : undefined,
   });
   guard.cached = null;
   if (r?.changed) guard.progressed();
   if (r?.still === false) guard.restless = true;
   return r;
 }
+// Words that aren't a control to the app in front (an email's subject, a file's name), read from the picture on this
+// Mac. Never a word that pays, sends or deletes: the hands look at those themselves.
+async function onScreen(name, signal) {
+  if (costly(name)) return null;
+  const read = await readWords(await media("frame"), signal, true);
+  return read ? findPhrase(read.words, name, read.width, read.height) : null;
+}
+// Select all, copy, paste, undo and the like open nothing.
+const EDITS = /^primary\+[acvxzbiu]$/i;
 async function execute(steps, localOnly, resolveStep, careful = false) {
-  careful &&= !localOnly && !compositor;
+  const helps = careful?.pick ? careful : {};
+  careful = !!careful && !localOnly && !compositor;
   if (!localOnly) didLast = null;
   disarm();
   if (!localOnly) shortcuts.reset();
@@ -1503,6 +1534,16 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       throw Error("Paused · You took control");
     return current;
   };
+  // The controls there were when the last step was chosen, and the one it pressed (app/ahead.js).
+  let known = [];
+  if (careful && steps.some((s) => s.name != null)) {
+    warmWords().catch(() => {});
+    known = (await Promise.resolve(guard.chosen?.map).catch(() => [])) || [];
+  }
+  let pressed = null;
+  // Fields he typed in during this batch.
+  const typed = [];
+  let into = null;
   for (const [index, step] of steps.entries()) {
     let s = step;
     if (resolveStep) {
@@ -1529,17 +1570,62 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
         throw Error("Pointer outside the primary display.");
       s = { ...s, x, y };
     }
-    if (careful && index) {
+    let named = false;
+    if (s.name != null) {
+      if (!careful) throw Error("Invalid name");
+      const found = await ahead.find(
+        {
+          name: s.name,
+          before: known || [],
+          opened: ahead.opens(index ? didLast : null, pressed),
+          pressed,
+        },
+        {
+          map: () => guard.map(),
+          calm: (first) => calmed(didLast, first),
+          pick: helps.pick && ((items) => helps.pick(s, items)),
+          text: (name) => onScreen(name, signal),
+          signal,
+        },
+      );
+      await check();
+      helps.log?.(
+        found.item || found.at
+          ? `named ${found.how} ${found.ms} ms`
+          : `named ${found.why}, step ${index + 1}`,
+      );
+      if (!found.item && !found.at) {
+        const rest = steps.length - index;
+        const why =
+          found.why === "same page"
+            ? "the page didn't change after the step before"
+            : `there's no “${s.name}” on the screen, or it isn't clear which control that is`;
+        return `${result} Step ${index + 1} wasn't done: ${why}.${rest > 1 ? ` The ${rest - 1} after it weren't done either.` : ""} Choose from the new picture.`.trim();
+      }
+      known = found.items;
+      if (found.item) await guard.select(found.item);
+      else await guard.settled();
+      named = true;
+      const { name: _name, ...where } = s;
+      const { x, y } = found.item || found.at;
+      s = { ...where, x, y };
+      await check();
+    }
+    if (careful && index && !named) {
       // Chosen from a picture taken before the earlier steps: only while what he means to click is still there.
       const earlier = steps[index - 1].action;
       // Going from field to field needs no waiting; a last click does, for suggestions under what he typed.
       const field = steps[index + 1]?.action === "type";
       const { x, y } = steps[index - 1];
       const again = Math.abs(s.x - x) < 4 && Math.abs(s.y - y) < 4;
-      if (a.includes("click") && !(earlier === "type" && field))
+      // A tick showed at once or the step before would have said so.
+      const ticked =
+        earlier.includes("click") &&
+        ahead.opens(steps[index - 1], pressed) === "tick";
+      if (a.includes("click") && !ticked && !(earlier === "type" && field))
         await calmed(didLast, earlier.includes("click") ? 300 : undefined);
       if (token !== epoch) throw Error("Cancelled");
-      if (a.includes("click") && !(await guard.stillThere(s, again))) {
+      if (a.includes("click") && !(await guard.stillThere(s, again, typed))) {
         const rest = steps.length - index;
         return `${result} Step ${index + 1} wasn't done: the page changed, or something opened, since you chose it.${rest > 1 ? ` The ${rest - 1} after it weren't done either.` : ""} Choose again from the new picture.`.trim();
       }
@@ -1547,10 +1633,21 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       const opens =
         earlier === "open" ||
         (earlier.includes("click") && a === "press") ||
+        // What a named button opened takes the words; a field he clicked by name is ready for them.
+        (steps[index - 1].name != null && pressed?.role !== "field") ||
         (earlier === "press" &&
-          /primary|enter|return/i.test(steps[index - 1].text));
+          /primary|enter|return/i.test(steps[index - 1].text) &&
+          !EDITS.test(steps[index - 1].text.trim()));
       if (["type", "press"].includes(a) && opens) {
-        await calmed(didLast, earlier === "open" ? undefined : 300);
+        await calmed(
+          didLast,
+          earlier === "open"
+            ? undefined
+            : steps[index - 1].name != null &&
+                !["field", "list"].includes(pressed?.role)
+              ? 900
+              : 300,
+        );
         await guard.settled();
       }
       await check();
@@ -1591,11 +1688,19 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       if (localOnly) return;
       if (token !== epoch) throw Error("Cancelled");
       const coming = steps[index + 1];
+      // What comes next was named: whether this did anything shows when that's there, or isn't (app/ahead.js). A slow page
+      // isn't a click that missed.
+      if (careful && coming?.name != null) {
+        await guard.after(s, true);
+        guard.progressed();
+        return;
+      }
       const feedback = await guard.after(
         s,
         !!coming,
         careful && coming
-          ? coming.action === "type"
+          ? // In the field he's already in, a click shows nothing; the keys after it will.
+            ["type", "press"].includes(coming.action)
             ? { typing: true, patience: 120 }
             : { patience: 600 }
           : {},
@@ -1603,6 +1708,23 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       if (feedback) result = [result, feedback].filter(Boolean).join(" ");
     };
     if (careful && !["label", "box", "line", "wait"].includes(a)) {
+      // Words went into what he clicked just before; Tab goes on to the field after it.
+      if (a === "type" && into) typed.push(into);
+      if (a === "press" && into && /^tab$/i.test(s.text.trim()))
+        into = await guard.fieldAfter(into);
+      else if (a.includes("click")) into = before.item ?? null;
+      pressed = before.item ?? null;
+      didPress =
+        pressed && a.includes("click")
+          ? (({ role, left, top, w, h }) => ({ role, left, top, w, h }))(
+              pressed,
+            )
+          : null;
+      didChoose =
+        pressed?.role === "menuitem" ||
+        (a === "press" &&
+          into?.role === "list" &&
+          /^(enter|return)$/i.test(s.text.trim()));
       didLast = s;
       didAt = performance.now();
     }
@@ -1686,7 +1808,15 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
         if (frames > 1) await delay(12);
       }
       // For the quick engine, until the pointer is in the picture, to see a tick appear under it.
-      if (a.includes("click")) await delay(careful ? 70 : 15);
+      if (a.includes("click"))
+        await delay(
+          careful &&
+            !["button", "link", "tab", "menuitem", "field"].includes(
+              before.item?.role,
+            )
+            ? 70
+            : 15,
+        );
       if (
         a.includes("click") ||
         (a === "scroll" && process.platform === "win32")
@@ -1907,7 +2037,13 @@ function connect() {
       ? {
           peer: (message) => ui("peer", message),
           closer: (area) => media("closer", area),
-          calm: () => calmed(),
+          calm: (first) => calmed(null, first, true),
+          // A film playing never goes quiet. Known before his first click, not from its page seeming to turn.
+          rests: async () => {
+            if (compositor) return;
+            const r = await media("calm", { first: 0, max: 900 });
+            if (r?.still === false) guard.restless = true;
+          },
           // Moving or renaming a file: the same question as any other move, with the same ways to answer it.
           confirm: async (what) =>
             guard.reviewMode() === "never" ||
@@ -1965,11 +2101,11 @@ function connect() {
       if (command !== undefined) return navigate(command);
       numbers.clear();
     },
-    act: (steps, localOnly) =>
+    act: (steps, localOnly, helps) =>
       act(
         steps,
         !!localOnly && !steps.some((s) => needsReview(s)),
-        mode === "bob" && duo(),
+        mode === "bob" && duo() && (helps || true),
       ),
     // After doing something, a few words are enough. An answer stays open.
     done: (message) =>

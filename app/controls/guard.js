@@ -66,6 +66,7 @@ class Guard {
     patchMatches,
     sameSpot = null,
     samePage = null,
+    recolored = null,
     showLabel,
     delay = wait,
     reviewMode = () => "all",
@@ -80,6 +81,7 @@ class Guard {
       patchMatches,
       sameSpot,
       samePage,
+      recolored,
       showLabel,
       delay,
       reviewMode,
@@ -225,23 +227,60 @@ class Guard {
   // Several steps can come at once, all chosen from one picture. When an earlier one changed the page, a later click
   // must still land on what was there when it was chosen. (12/21: the third click of a batch hit the new page blind.) And
   // when something opened meanwhile, suggestions under what he typed, he deals with that first, not with Save.
-  async stillThere(step, again = false) {
+  // typed: the fields he typed in since that picture, as places on the screen.
+  async stillThere(step, again = false, typed = []) {
     const { chosen, signal } = this;
     if (!chosen || step.x == null) return true;
+    // The click itself needs the list of controls next (before, below): asked for now, it's there by then.
+    if (this.observation && !this.observation.map) {
+      this.observation.map = this.map();
+      this.observation.map.catch(() => {});
+    }
     const now = await this.read();
     signal.throwIfAborted();
-    return (
-      this.patchMatches(chosen.frame, now, step, {
-        pointers: this.pointers(chosen.at),
-        shapes: again ? "again" : "close",
-      }) && !this.turnedOver(chosen.frame, now)
+    const looks = this.patchMatches(chosen.frame, now, step, {
+      pointers: this.pointers(chosen.at),
+      shapes: again ? "again" : "close",
+    });
+    const turned = this.turnedOver(chosen.frame, now, typed);
+    if (looks && !turned) return true;
+    // It looks different there (words he typed in the field beside it, or the page went dark), but the app itself says this
+    // is the same control: the only one with these words, in the same place. Never on another page, where the same "Add to
+    // cart" can belong to something else, and never under a list that opened.
+    if (again || !this.samePage) return false;
+    if (turned && !this.recolored?.(chosen.frame, now)) return false;
+    const items = (await chosen.map) || [];
+    signal.throwIfAborted();
+    const was = hit(items, step.x, step.y);
+    if (!was || items.filter((c) => c.name === was.name).length > 1)
+      return false;
+    const item = hit(await this.map(), step.x, step.y);
+    signal.throwIfAborted();
+    if (
+      item?.target.control.id !== was.target.control.id ||
+      item.target.window !== was.target.window ||
+      item.name !== was.name ||
+      Math.abs(item.x - was.x) > 3 ||
+      Math.abs(item.y - was.y) > 3
+    )
+      return false;
+    await this.select(item);
+    return true;
+  }
+  // Where Tab goes from this field, by the list the app gave (in its own order).
+  async fieldAfter(item) {
+    const items = (await this.chosen?.map) || [];
+    const at = items.findIndex(
+      (c) => c.target.control.id === item.target.control.id,
     );
+    const next = at < 0 ? null : items[at + 1];
+    return ["field", "list"].includes(next?.role) ? next : null;
   }
   // The page is another one than in the picture he chose from: he looks again. Not on a screen that never rests, a film
   // playing (app/main.js calmed says so), and never more than twice in a row.
-  turnedOver(frame, now) {
+  turnedOver(frame, now, typed) {
     if (!this.samePage || this.restless) return false;
-    this.turns = this.samePage(frame, now) ? 0 : this.turns + 1;
+    this.turns = this.samePage(frame, now, typed) ? 0 : this.turns + 1;
     return this.turns > 0 && this.turns < 3;
   }
   // It took longer than after() waits, but the screen did change: what was done worked.
@@ -358,9 +397,9 @@ class Guard {
         throw Error(
           "Paused · Couldn’t confirm this button. No second click was sent.",
         );
-      return { pressed: true };
+      return { pressed: true, item };
     }
-    return { frame, at, target: item.target };
+    return { frame, at, target: item.target, item };
   }
   // The pointer is on it now, so it may have lit up.
   async recheck({ target, frame, at }, step) {

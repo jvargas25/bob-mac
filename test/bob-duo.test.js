@@ -933,3 +933,95 @@ test("wait, and what he wants instead: he stops at once and goes on with that", 
   assert.match(text(out.steps[1]), /just now: What's on my calendar\?$/m);
   bot.close();
 });
+
+test("a button said by name: the quick picker chooses between what's there, and only when it's sure", async () => {
+  const items = [
+    { role: "button", name: "Download PDF", x: 500, y: 250 },
+    { role: "link", name: "Share", x: 100, y: 100 },
+  ];
+  const asked = [];
+  const answers = [
+    { pick: 0, sure: 0.92, done: null, ms: 210 },
+    { pick: 1, sure: 0.5, done: null, ms: 200 },
+    { pick: null, sure: 0, done: 0.9, ms: 200 },
+  ];
+  const got = [];
+  const { bot, out, event, say, hand } = setup(
+    [
+      {
+        calls: [
+          [
+            "desktop",
+            {
+              steps: [
+                { action: "click", x: 10, y: 20 },
+                { action: "click", name: "Download the invoice" },
+              ],
+              finish: "It's downloaded.",
+            },
+          ],
+        ],
+      },
+    ],
+    {
+      calm: async () => ({ changed: true, ms: 200 }),
+      act: async (steps, local, { pick }) => {
+        got.push(await pick(steps[1], items), await pick(steps[1], items));
+        return "The screen changed.";
+      },
+    },
+  );
+  bot.link.pick = async (q) => (asked.push(q), answers.shift());
+  event("session.started");
+  say("Download the invoice");
+  hand();
+  await until(() => out.done.length);
+  assert.deepEqual(got, [items[0], null]);
+  assert.match(asked[0].want, /^Download the invoice \(.*exactly that/);
+  assert.match(asked[0].job, /Download the invoice/);
+  assert.deepEqual(Object.keys(asked[0].controls[0]), [
+    "role",
+    "name",
+    "x",
+    "y",
+  ]);
+  // Said ahead of pages he hadn't seen: a quick look whether it came out that way.
+  assert.equal(asked[2].done, "It's downloaded.");
+  assert.deepEqual(out.done, ["It's downloaded."]);
+  assert.equal(out.steps.length, 1);
+  // The log has times, never words.
+  assert.ok(!out.logs.some((l) => /invoice|Download/i.test(l)), "no words");
+  bot.close();
+});
+
+test("the last click showed too little to see: the quick check can say it's done, or he looks", async () => {
+  for (const [done, looks] of [
+    [0.95, 1],
+    [0.7, 2],
+    [null, 2],
+  ]) {
+    const waited = [];
+    const { bot, out, event, say, hand } = setup(
+      [
+        { calls: [["desktop", click({ finish: "Added it." })]] },
+        { text: "It's in the cart." },
+      ],
+      {
+        calm: async (first) => (
+          waited.push(first),
+          { changed: false, ms: 1200 }
+        ),
+        act: async () =>
+          "No visible change near the click. Inspect the new image.",
+      },
+    );
+    bot.link.pick = async () => ({ pick: null, sure: 0, done, ms: 200 });
+    event("session.started");
+    say("Add it to the cart");
+    hand();
+    await until(() => out.done.length);
+    assert.equal(out.steps.length, looks, `done ${done}`);
+    assert.deepEqual(waited, [1200], "the last click gets longer");
+    bot.close();
+  }
+});

@@ -11,7 +11,7 @@ const filesTool = {
   type: "function",
   name: "files",
   description:
-    "Work with files in his home folder directly, without clicking in Finder. Use it for anything about files. list: what's in a folder, newest first. wait_download: until the file being downloaded is really there (its name comes back). move, copy, rename, new_folder: done and checked; the app asks him first where it matters, so just call it. open: in its usual app. show: in Finder. It never deletes or replaces anything.",
+    "Work with files in his home folder directly, without clicking in Finder. Use it for anything about files. list: what's in a folder, newest first. wait_download: until the file being downloaded is really there (its name comes back); with to or name it's moved or renamed as soon as it is, in this one call. move, copy, rename, new_folder: done and checked; the app asks him first where it matters, so just call it. open: in its usual app. show: in Finder. It never deletes or replaces anything.",
   parameters: {
     type: "object",
     required: ["action"],
@@ -41,9 +41,24 @@ const filesTool = {
       },
       to: {
         type: "string",
-        description: "move, copy: the folder it goes to. new_folder: its path.",
+        description:
+          "move, copy, wait_download: the folder it goes to. new_folder: its path.",
       },
-      name: { type: "string", description: "rename: the new name." },
+      name: {
+        type: "string",
+        description:
+          "rename: the new name. move, copy, wait_download: a new name as well, if he wants one.",
+      },
+      make_folder: {
+        type: "boolean",
+        description:
+          "Make the folder in to if it isn't there yet. Only when he asked for a new one.",
+      },
+      finish: {
+        type: "string",
+        description:
+          "On the last step of the job: what to tell him when this has worked, a few words. If it doesn't work you hear why instead.",
+      },
     },
   },
 };
@@ -152,14 +167,15 @@ class MacFiles {
       `there's no file called “${said}” in ${places.map((p) => path.basename(p)).join(", ")}`,
     );
   }
-  async run(args = {}, signal) {
+  // since: when the job began, so the file it downloaded isn't mixed up with one from before.
+  async run(args = {}, signal, { since } = {}) {
     const where = String(args.folder || "Downloads");
     try {
       switch (args.action) {
         case "list":
           return await this.list(args);
         case "wait_download":
-          return await this.download(args, signal);
+          return await this.download(args, signal, since);
         case "move":
         case "copy":
         case "rename":
@@ -204,7 +220,7 @@ class MacFiles {
     );
   }
   // The newest file that arrived in the last minutes, once it has stopped growing.
-  async download(args, signal) {
+  async download(args, signal, began) {
     const folder = place(args.folder, this.home);
     const until = this.now() + 25_000;
     const since = this.now() - 3 * 60_000;
@@ -215,8 +231,28 @@ class MacFiles {
       const busy = fresh.some((f) => PARTIAL.test(f.name));
       const done = fresh.filter((f) => !PARTIAL.test(f.name) && f.size > 0);
       const mark = done[0] ? `${done[0].name}:${done[0].size}` : "";
+      if (mark && !busy && mark === last && (args.to || args.name)) {
+        // Only the one that came during this job, never a guess between several.
+        const mine = done.filter((f) => f.at >= (began ?? since));
+        if (mine.length === 1)
+          return await this.carry(
+            {
+              action: args.to ? "move" : "rename",
+              file: mine[0].full,
+              to: args.to,
+              name: args.name,
+              make_folder: args.make_folder,
+            },
+            signal,
+            mine[0].full,
+          );
+      }
       if (mark && !busy && mark === last)
         return `Downloaded: ${done[0].name} (${size(done[0].size)}) is in ${this.short(folder)}.${
+          args.to || args.name
+            ? " Nothing was moved: several arrived. Say which with move."
+            : ""
+        }${
           done.length > 1
             ? ` Also from the last minutes: ${done
                 .slice(1, 4)
@@ -229,31 +265,35 @@ class MacFiles {
         return busy
           ? "It's still downloading. Wait again."
           : `Nothing new has arrived in ${this.short(folder)} in the last few minutes, so the download didn't start. Look at the page.`;
-      await this.wait(400);
+      await this.wait(150);
     }
     return "Stopped.";
   }
-  async carry(args, signal) {
-    const { full: from, others } = await this.find(args);
+  async carry(args, signal, known) {
+    const { full: from, others } = known
+      ? { full: known }
+      : await this.find(args);
     const base = path.basename(from);
     let to;
-    if (args.action === "rename") {
+    let named = base;
+    let make = null;
+    if (args.action === "rename" || args.name) {
       const name = String(args.name || "").trim();
       if (!name || /[/\\:]/.test(name) || name.startsWith("."))
         return "Not done: give the new name, without slashes.";
       // Keep the kind of file it is when he only says the name.
       const ext = path.extname(base);
-      to = path.join(
-        path.dirname(from),
-        path.extname(name) || !ext ? name : name + ext,
-      );
-    } else {
+      named = path.extname(name) || !ext ? name : name + ext;
+    }
+    if (args.action === "rename") to = path.join(path.dirname(from), named);
+    else {
       if (!args.to) return "Not done: say which folder it goes to.";
       const folder = place(args.to, this.home);
       const s = await fs.promises.stat(folder).catch(() => null);
-      if (!s?.isDirectory())
-        return `Not done: there's no folder ${this.short(folder)}. Make it with new_folder if he wants it.`;
-      to = path.join(folder, base);
+      if (!s && args.make_folder === true) make = folder;
+      else if (!s?.isDirectory())
+        return `Not done: there's no folder ${this.short(folder)}. Use make_folder if he wants a new one.`;
+      to = path.join(folder, named);
     }
     if (to === from) return `It's already there: ${this.short(from)}.`;
     if (await fs.promises.stat(to).catch(() => null))
@@ -264,7 +304,7 @@ class MacFiles {
       const yes = await this.confirm(
         args.action === "rename"
           ? `${base}\n→ ${path.basename(to)}`
-          : `${base}\n${this.short(path.dirname(from))} → ${this.short(path.dirname(to))}`,
+          : `${base}\n${this.short(path.dirname(from))} → ${this.short(path.dirname(to))}${named === base ? "" : `\nas ${named}`}`,
       );
       if (signal?.aborted) return "Stopped before anything was changed.";
       if (!yes)
@@ -273,6 +313,7 @@ class MacFiles {
       if (await fs.promises.stat(to).catch(() => null))
         return `Not done: ${this.short(to)} appeared meanwhile, and nothing is ever replaced.`;
     }
+    if (make) await fs.promises.mkdir(make);
     const copy = () =>
       fs.promises.cp(from, to, {
         recursive: true,
@@ -305,4 +346,11 @@ class MacFiles {
 const also = (others) =>
   others?.length ? ` Others with a similar name: ${others.join(", ")}.` : "";
 
-module.exports = { MacFiles, filesTool };
+// Did all of it work? A download that was to be put away too is only done when it was.
+const WORKED =
+  /^(?:Moved|Copied|Renamed), and checked|^(?:Downloaded: |Made the folder |Opened |Showing )/;
+const worked = (args, said) =>
+  WORKED.test(said) &&
+  !((args?.to || args?.name) && said.startsWith("Downloaded: "));
+
+module.exports = { MacFiles, filesTool, worked };

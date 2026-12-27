@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { pair, BobLink, dashboardUrl } = require("../app/bob");
+const { pair, BobLink, dashboardUrl, sooner } = require("../app/bob");
 const BobLive = require("../app/bob-live");
 
 // ---------- the dashboard link ----------
@@ -833,4 +833,32 @@ test("Astra's time on each task goes to the dashboard's log", async () => {
     out.logged.some((l) => /^screen \d+\.\ds done$/.test(l)),
     JSON.stringify(out.logged),
   );
+});
+
+test("the quick picker is asked again when it's slow, and the first answer counts", async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let n = 0;
+  const slow = () => (++n === 1 ? wait(500).then(() => "late") : wait(5));
+  assert.equal(await sooner(slow, 20), undefined);
+  assert.equal(n, 2);
+  n = 0;
+  assert.equal(await sooner(async () => `answer ${++n}`, 20), "answer 1");
+  await wait(40);
+  assert.equal(n, 1, "not asked twice when it answers");
+  await assert.rejects(
+    sooner(async () => {
+      throw Error("no");
+    }, 20),
+    /no/,
+  );
+  const link = new BobLink({
+    url: "https://dash.example.com",
+    token: "t",
+    fetch: async (url, init) => json(200, { url, sent: JSON.parse(init.body) }),
+  });
+  const r = await link.pick({ want: "Save" });
+  assert.deepEqual(r, {
+    url: "https://dash.example.com/api/face/pick",
+    sent: { want: "Save" },
+  });
 });

@@ -75,7 +75,8 @@ OpenAI key:
   follows ("Wait, make it Saturday") is what Bob does next. If Jon uses the mouse himself, Bob waits until it's still,
   looks again and carries on (four times a job). Instant commands ("scroll down") still need no model.
 - **Files:** `files` (`app/mac-files.js`) lists, waits for a download, moves, copies, renames, makes folders and opens,
-  without clicking in Finder. It asks before it moves or renames, never deletes or replaces, looks on disk afterwards,
+  without clicking in Finder. `wait_download` can put the file away and rename it in the same call, only when exactly one
+  file arrived during the job. It asks before it moves or renames, never deletes or replaces, looks on disk afterwards,
   and says so when macOS refuses access to a folder.
 - **When it isn't watching:** before the conversation starts, during a question on screen (the microphone is muted
   too), after 45 quiet seconds (GPT-Live pauses), and after 60 quiet seconds, when Bob stops listening altogether. While
@@ -101,6 +102,37 @@ of 9 jobs. What it took:
   miss. Five in a row, Jon's own no, or something only he can fix ends the job.
 - **Long jobs** start a fresh thread after 14 steps with a list of what's done, so answers stay quick, and Bob's voice
   hears where the job is.
+
+### Fewer looks
+
+Jon, 12/26: "skydive is still MUCH faster", then "Build the speed changes". Every look costs about a second (a picture up,
+steps back), so Bob now looks less often:
+
+- **The whole job in one go.** Terra says up to 14 steps at once, with buttons that aren't on the screen yet by name:
+  `{"action":"click","name":"Save"}`. `app/ahead.js` finds each when its turn comes: the one control with exactly those
+  words, pressed as soon as it's there and stands still; else the quick picker; else the words read off the screen
+  (`findPhrase` in `app/pointing.js`, on this Mac, never for a word that pays, sends or deletes). Not there, or not sure:
+  the rest isn't done and Terra gets the new picture. The same guard and the same questions as any other click.
+- **The quick picker** is OpenAI's Decisions (GPT-6 Luna), through the dashboard's `POST /api/face/pick`: it only chooses
+  from the controls that are there, or none, in about 0.3 s. It also says whether the job looks done, when Bob finished
+  it ahead of pages he hadn't seen or the last click showed too little to see. Below 0.7 sure of a button, Terra looks.
+- **No stalls.** The picker is asked again after 1 s, and a step of the hands after 1.6 s (on the dashboard); the first
+  answer counts.
+- **Fields and drop-downs** are in the list of controls now, by their label or hint, never by what's in them. A
+  drop-down without a label goes by the choice written on it. Asking an app its role makes Chrome start listing the
+  buttons in its pages.
+- **What he typed himself doesn't count as the page changing** (`without` in `app/calm.js`), but something that opened
+  under a field he typed in does (`under`): suggestions have to be dealt with before Save.
+- The log says how it went: `duo named name 355 ms` (or `pick`, `text`, `missing`), `duo pick 210 ms, 0.92`,
+  `duo done? 220 ms, 0.97`.
+
+On the test desktop on 12/26, one job at a time, in seconds from his last word to Bob's answer, before → after (one run
+each; all finished): video 10.4 → 4.1, change of mind in a form 14.2 → 8.0, invoice PDF 5.7 → 3.3, reply 13.8 → 8.2, setup
+16.9 → 10.3, form 8.5 → 5.3, shop 11.3 → 7.3, bank statement 8.3 → 5.7, change of mind in the shop 13.8 → 10.4, dark mode and
+back 10.0 → 7.9, invoice with a new name 7.7 → 6.2, trip 14.2 → 11.6. Together 134.8 → 88.3, and 68 looks → 32. (Form and
+reply were run again: the dashboard froze for a few seconds in the first ones, which bae7624 there fixes.) The list of
+controls on that desktop comes from the browser itself, not from macOS; how much of it Chrome gives on a real Mac shows in
+the `named` lines.
 
 ## Files
 

@@ -8,7 +8,7 @@ const { tool: desktop, validate } = require("./commands");
 const { SPEED } = require("./astra");
 const { openTool, filesTool, runMac, MAC_TOOLS } = require("./mac-actions");
 const { DESKTOP_NOTE, QUICK_NOTE } = require("./bob-live");
-const { MacFiles, filesTool: fileTool } = require("./mac-files");
+const { MacFiles, filesTool: fileTool, worked } = require("./mac-files");
 
 const delay = (ms, signal) =>
   new Promise((resolve) => {
@@ -28,18 +28,18 @@ const delay = (ms, signal) =>
 // thing.") The app turns them into Opensky's scale.
 const pixel = (description) => ({ type: "number", minimum: 0, description });
 const steps = desktop.parameters.properties.steps;
+// This many steps in one call: most jobs, start to end.
+const AHEAD = 14;
 // The screen tool, with a way to end on the last batch: no extra look when there's nothing left to see.
 const duoDesktop = {
   ...desktop,
-  description: desktop.description.replace(
-    /All positions[^.]*\./,
-    "Positions and sizes are pixels in the latest full picture; its size is given with it.",
-  ),
+  description: `Do up to ${AHEAD} steps in order, the whole rest of the job at once whenever you can predict it. Positions and sizes are pixels in the latest full picture; its size is given with it. A control that isn't in that picture yet is given by name instead.`,
   parameters: {
     ...desktop.parameters,
     properties: {
       steps: {
         ...steps,
+        maxItems: AHEAD,
         items: {
           ...steps.items,
           properties: {
@@ -48,6 +48,11 @@ const duoDesktop = {
             y: pixel("Pixels from the top of the picture"),
             w: pixel("Pixels wide"),
             h: pixel("Pixels high"),
+            name: {
+              type: "string",
+              description:
+                "click, instead of x and y: a button, link, tab, menu item or box to tick that isn't in the picture yet. The exact words on it, or what it does in a few words when you can't know them. The app waits until it's there, then clicks it.",
+            },
           },
         },
       },
@@ -75,6 +80,15 @@ const lookTool = {
     },
   },
 };
+// A step in a few words, for the quick picker.
+const told = (s) =>
+  s.name != null
+    ? `clicked ${s.name}`
+    : s.action === "type"
+      ? "typed what he asked"
+      : ["press", "open"].includes(s.action)
+        ? `${s.action} ${s.text}`
+        : s.action;
 // The picture's size, from the start of the JPEG itself.
 function pictureSize(url) {
   const data = String(url).split("base64,")[1];
@@ -137,12 +151,14 @@ const NOTE = [
     "Positions are pixels in the latest full picture, origin top left.",
   ),
   SPEED,
-  "Most requests are one or two steps: do them in one desktop call with finish set. Another look costs him a second. In a longer job, finish belongs only on the very last part.",
-  "Files: use files, not clicks in Finder. After a click that downloads something, call files wait_download to know it arrived and what it's called, then move or open that name.",
+  "Every look costs him a second. So before you act, think the job through to its end and put all of it in one desktop call, with finish set on it: what's in the picture by x and y, and everything that comes after a page, menu or dialog opens by name.",
+  'By name: {"action":"click","name":"Download PDF"}. Use the words you expect on it, from his request, from the site, or from the page you just saw (a Next or Save that was here will be on the next page too), or say what it does ("goes on to the next step"). Fields too: click one by its label, then type. A drop-down list (its label or what it says now): click it, a type step with the words of the choice (Thursday, not t), press enter. The same button several times (+ for three seats): its x and y each time, not its name. The app waits for each named one and clicks only what clearly matches. If it isn\'t there, nothing wrong is clicked: the rest isn\'t done, and you get the new picture and go on from there. So a good guess costs nothing and saves a look. Don\'t guess at paying, sending or deleting something you haven\'t seen.',
+  'A job in one call, say "add a dentist appointment Friday at 3 and save it": click New event (x, y), type Dentist, click name "date", type Friday, click name "start time", type 3 PM, click name "Save", finish "Dentist is on Friday at 3." Stop early only when what comes next depends on something you must read first.',
+  "Files: use files, not clicks in Finder. After a click that downloads something, one call does the rest: files wait_download, with to (make_folder for a new one) and name when he wants it moved or renamed, and finish.",
   "Only you can reach this Mac's screen and files: never hand those to work_on or another tool. If you can't do it here, say so plainly.",
   "If the pointer or keyboard was his for a moment, look at what's there now and carry on with the job.",
   "The app waits for the screen to react and settle before you see it, so don't add wait steps by habit. If the picture still shows something loading, one wait step waits until it's there. Never click again just because it was slow.",
-  "Every click in a call is chosen from the picture you have now. After a step that opens a page, a menu or new results, stop and look: a later click is only done if its place still looks the same.",
+  "x and y are always places in the picture you have now. After a step that opens a page, a menu or new results, they're only good if that place still looks the same: name what you want there instead, or stop and look.",
   "When something didn't work, find out why before you try again: another control, the keyboard, scrolling to it, or look_closer.",
   "Opening or finding something tells you what happened, without a new picture. To go on from there, look first with a desktop wait step.",
 ].join("\n");
@@ -187,6 +203,18 @@ const STUCK = /had no visible effect/;
 const TRIES = 5;
 const UNSURE = /No visible change|didn't show up where/;
 const PARTLY = /skipped|n't done/;
+const STOPPED = /Step \d+ wasn't done/;
+// The quick picker must be this sure of a button, or the hands look themselves. Asked for exactly the thing, eight wants on
+// real pictures came out right 32 times of 32: the right ones 0.71 to 0.99, "none" for the rest. Without those words it
+// took "Appearance" for "Dark mode" at 0.8.
+const PICK = 0.7;
+const ITSELF = "(the control for exactly that, not one that only leads there)";
+// This sure that a job is done, when little or nothing showed; and when the page did change.
+const SURE = 0.8;
+const DONE = 0.6;
+// How long the last click of a job gets to show (ms): it saves or sends something.
+const LAST = 1200;
+const SOON = 100;
 // He used the mouse himself. Bob yields, waits until it's still, looks again and goes on, this many times a job. (12/21:
 // a nudge of the mouse while Bob was thinking ended the whole job.)
 const HANDS_ON = /^Paused · You took control/;
@@ -665,6 +693,11 @@ class BobDuo {
     this.status("Thinking…");
     await this.ready.catch(() => {});
     const effort = task.missed > 1 ? "medium" : undefined;
+    // While the first answer comes: is something on the screen always moving, a film?
+    if (!task.watched) {
+      task.watched = true;
+      Promise.resolve(this.rests?.()).catch(() => {});
+    }
     const lines = (line) => {
       if (signal.aborted) return;
       if (line.type === "call") {
@@ -737,7 +770,13 @@ class BobDuo {
       return this.drive(task, call, args);
     }
     if (call.name === fileTool.name) {
-      call.output = await this.files.run(args || {}, signal);
+      call.output = await this.files.run(args || {}, signal, {
+        since: task.at,
+      });
+      if (worked(args, call.output)) {
+        call.finish = String(args?.finish ?? "").trim() || undefined;
+        task.did = [...(task.did || []), call.output.slice(0, 120)].slice(-8);
+      }
       // Finder may be showing it, but the answer says it all.
       return;
     }
@@ -801,37 +840,68 @@ class BobDuo {
     let steps;
     call.look = true;
     try {
-      steps = validate(scaled(args?.steps, this.size));
+      steps = validate(scaled(args?.steps, this.size), {
+        max: AHEAD,
+        named: true,
+      });
     } catch (error) {
       call.output = `Not done: ${error.message}. Nothing happened. Try again.`;
       return;
     }
     try {
       // Said once is enough, however many steps.
-      call.output = String((await this.act(steps)) || "Done.").replace(
+      const said = steps.some((s) => s.name != null);
+      call.output = String(
+        (await this.act(steps, false, {
+          pick: (step, items) => this.pick(task, step, items),
+          log: (line) => this.log(line),
+        })) || "Done.",
+      ).replace(
         /(?:The screen changed\. Check the result in the new image before continuing\.\s*){2,}/,
         "The screen changed after each step. Check the result in the new image before continuing. ",
       );
       const finish = String(args.finish ?? "").trim();
       // He looks again when the page has reacted and gone quiet, not at the old one. And "done" means the page answered: a
       // button that only lit up gets another look before he says so.
-      const calm = await this.calm?.();
+      // The last click of a job saves or sends something: that gets longer to show than a click on the way. Words are there
+      // already, and a step that wasn't done was only given up once the screen was at rest.
+      const typed = steps.at(-1).action === "type";
+      const over =
+        STOPPED.test(call.output) || (typed && !UNSURE.test(call.output));
+      const calm = await this.calm?.(
+        over ? SOON : finish && !typed ? LAST : undefined,
+      );
+      if (!PARTLY.test(call.output))
+        task.did = [...(task.did || []), ...steps.map(told)].slice(-8);
       if (
         finish &&
         !UNSURE.test(call.output) &&
         !PARTLY.test(call.output) &&
-        calm?.changed !== false
-      )
-        call.finish = finish;
-      else {
-        if (UNSURE.test(call.output) && calm) {
-          if (calm.changed) {
-            const partly = PARTLY.test(call.output);
-            call.output = `It took a moment, then the screen changed.${partly ? " The steps after it weren't done." : ""} Check the new picture before continuing.`;
-            if (finish && !partly) call.finish = finish;
-          } else
-            call.output += ` Still nothing after ${(calm.ms / 1000).toFixed(1)} s.`;
-        }
+        // Words he typed are there or the step would say so; a click has to have moved something besides its button.
+        (calm?.changed !== false || typed)
+      ) {
+        // Said ahead of pages it hadn't seen: a quick look whether it really came out that way.
+        if (!said || (await this.finished(task, finish))) call.finish = finish;
+        else
+          call.output +=
+            " It may not be finished yet: check the new picture before you say so.";
+      } else {
+        const unsure = UNSURE.test(call.output);
+        const partly = PARTLY.test(call.output);
+        if (unsure && calm?.changed) {
+          call.output = `It took a moment, then the screen changed.${partly ? " The steps after it weren't done." : ""} Check the new picture before continuing.`;
+          if (finish && !partly) call.finish = finish;
+        } else if (
+          finish &&
+          !partly &&
+          !typed &&
+          calm &&
+          (await this.finished(task, finish, SURE))
+        )
+          // A number that went up, a small "Saved": too little to count as a change, but there to read.
+          call.finish = finish;
+        else if (unsure && calm)
+          call.output += ` Still nothing after ${(calm.ms / 1000).toFixed(1)} s.`;
       }
       task.missed =
         UNSURE.test(call.output) || /^Step 1 /.test(call.output)
@@ -853,6 +923,47 @@ class BobDuo {
         : STUCK.test(error.message)
           ? "You just did exactly that and nothing visible changed, so it wasn't done again. Look for what happened elsewhere, or try another way: another control, the keyboard, or scrolling to it."
           : `That step didn't work: ${error.message.replace(/^[^·]*· /, "")} The rest weren't done. Look again and try another way.`;
+    }
+  }
+
+  // The quick picker, for a button that wasn't there word for word: one of the controls on the screen, or none.
+  async pick(task, step, items) {
+    const { w, h } = this.size;
+    const list = items.slice(0, 64);
+    const r = await this.question(task, {
+      want: `${step.name} ${ITSELF}`,
+      controls: list.map(({ role, name, x, y }) => ({
+        role,
+        name,
+        x: Math.round((x * w) / 1000),
+        y: Math.round((y * h) / 1000),
+      })),
+    });
+    if (r) this.log(`pick ${r.ms} ms, ${Number(r.sure).toFixed(2)}`);
+    return r && Number.isInteger(r.pick) && r.sure >= PICK
+      ? (list[r.pick] ?? null)
+      : null;
+  }
+  // Not known counts as not finished: the hands look.
+  async finished(task, done, enough = DONE) {
+    const r = await this.question(task, { done });
+    if (r?.done != null)
+      this.log(`done? ${r.ms} ms, ${Number(r.done).toFixed(2)}`);
+    return r?.done != null && r.done >= enough;
+  }
+  async question(task, about) {
+    if (!this.link.pick) return null;
+    try {
+      const image = await this.frame(true);
+      if (!image) return null;
+      return await this.link.pick(
+        { image, job: task.said, did: task.did || [], ...about },
+        task.controller.signal,
+      );
+    } catch (error) {
+      if (!task.controller.signal.aborted)
+        this.log(`pick failed: ${error.message}`);
+      return null;
     }
   }
 

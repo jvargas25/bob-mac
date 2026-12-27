@@ -151,13 +151,16 @@ test("macOS returns stable opaque IDs and absolute logical coordinates", (t) => 
   assert.equal(ax.press(first), false);
 });
 
-test("macOS omits sensitive labels, fields, hidden and off-window controls", (t) => {
+test("macOS omits sensitive labels, what's in fields, hidden and off-window controls", (t) => {
   const ax = fixture(t);
   const field = ax.add({
     AXRole: "AXTextField",
     AXValue: "private",
     AXChildren: [ax.button],
+    AXTitle: "",
+    AXPlaceholderValue: "Search mail",
   });
+  ax.add({ AXRole: "AXTextField", AXSubrole: "AXSecureTextField" });
   ax.add({ AXHidden: true });
   ax.add({ AXEnabled: false });
   ax.add({ AXTitle: "sk-private" });
@@ -165,12 +168,17 @@ test("macOS omits sensitive labels, fields, hidden and off-window controls", (t)
   ax.add({ AXWindow: { ...ax.win } });
   ax.add({ AXTitle: "Off screen", AXPosition: { kind: 1, pair: [1000, 0] } });
   assert.deepEqual(
-    ax.snapshot().controls.map((c) => c.name),
-    ["Save"],
+    ax.snapshot().controls.map((c) => [c.role, c.name]),
+    [
+      ["button", "Save"],
+      ["field", "Search mail"],
+    ],
   );
   for (const { el, keys } of ax.reads) {
+    // Neither what's typed in a field nor what's inside it.
     assert.ok(!keys.includes("AXValue"));
-    if (el === field || el === ax.win) assert.ok(!keys.includes("AXTitle"));
+    if (el === field) assert.ok(!keys.includes("AXVisibleChildren"));
+    if (el === ax.win) assert.ok(!keys.includes("AXTitle"));
   }
 });
 
@@ -270,4 +278,26 @@ test("macOS limits traversal and never presses non-buttons", (t) => {
   assert.equal(ax.matches(request), true);
   assert.equal(ax.press(request), false);
   assert.deepEqual(ax.performed, []);
+});
+
+test("macOS: a drop-down without a label goes by the choice written on it, and only that", (t) => {
+  const ax = fixture(t);
+  ax.add({ AXRole: "AXPopUpButton", AXTitle: "", AXValue: "Sort: Featured" });
+  ax.add({ AXRole: "AXPopUpButton", AXTitle: "Day", AXValue: "Thursday" });
+  const secret = ax.add({
+    AXRole: "AXPopUpButton",
+    AXTitle: "",
+    AXValue: "4111 1111 1111 1111",
+  });
+  assert.deepEqual(
+    ax.snapshot().controls.map((c) => [c.role, c.name]),
+    [
+      ["button", "Save"],
+      ["list", "Sort: Featured"],
+      ["list", "Day"],
+    ],
+  );
+  assert.ok(secret);
+  for (const { el, keys } of ax.reads)
+    if (keys.includes("AXValue")) assert.equal(el.AXRole, "AXPopUpButton");
 });

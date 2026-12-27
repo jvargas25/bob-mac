@@ -8,7 +8,7 @@ const {
 } = require("electron");
 const { question } = require("./question");
 const { samePatch, sameShapes, sameAgain } = require("./patch");
-const { SIZE, gray, turned } = require("../calm");
+const { SIZE, gray, share, turned, without, under } = require("../calm");
 
 // Compare the same patch of the proposed and current view. This catches a
 // moving target even when the app offers no usable accessibility metadata.
@@ -35,7 +35,8 @@ function region(frame, step, marker) {
   return image.crop({ x, y, width: w, height: h });
 }
 // Two pictures of the same page? A clock or a button that shrank doesn't matter; a new page, a dialog or a menu does.
-function samePage(old, current) {
+// typed: the fields he typed in since.
+function samePage(old, current, typed) {
   if (!old || !current) return false;
   if (old === current) return true;
   const small = (url) =>
@@ -45,7 +46,21 @@ function samePage(old, current) {
         .resize({ width: SIZE.w, height: SIZE.h, quality: "good" })
         .toBitmap(),
     );
-  return !turned(small(old), small(current));
+  const was = small(old);
+  const now = small(current);
+  return !turned(was, without(was, now, typed)) && !under(was, now, typed);
+}
+// Nearly every bit of it looks different: it went dark, or light. Another page keeps most of its background.
+function recolored(old, current) {
+  if (!old || !current || old === current) return false;
+  const small = (url) =>
+    gray(
+      nativeImage
+        .createFromDataURL(url)
+        .resize({ width: SIZE.w, height: SIZE.h, quality: "good" })
+        .toBitmap(),
+    );
+  return share(small(old), small(current)) > 0.6;
 }
 // Did anything change right under the pointer, a tick or a dot? Both pictures must show the pointer in the same place.
 function sameSpot(old, current, step) {
@@ -291,6 +306,7 @@ module.exports = {
   patchMatches,
   sameSpot,
   samePage,
+  recolored,
   reviewing: () => !!pending,
   reviewCount: () => counter,
 };

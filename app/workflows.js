@@ -8,7 +8,7 @@ const {
   validate,
   withoutCommandPrefix,
 } = require("./commands");
-const { findLabel, hit } = require("./controls/map");
+const { findLabel, hit, pressable } = require("./controls/map");
 
 // Reserve these prefixes even on a typo in the arguments. Never forward a
 // malformed definition or a missing workflow's inputs to the model.
@@ -138,7 +138,7 @@ async function replay(steps, { guard, run }) {
     if (waiting || step.action === "expect") {
       const until = performance.now() + 4000;
       for (;;) {
-        const items = await guard.map();
+        const items = (await guard.map()).filter(pressable);
         signal.throwIfAborted();
         await check();
         sameWindow(items);
