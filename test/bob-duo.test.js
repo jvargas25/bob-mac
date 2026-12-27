@@ -677,7 +677,7 @@ test("a goodbye ends the listening after a moment, unless he goes on", async (t)
 
 test("the note to the hands fits what the dashboard takes", () => {
   // 9,000 there, his browser and his own preferences included.
-  assert.ok(NOTE.length < 7000, String(NOTE.length));
+  assert.ok(NOTE.length < 7600, String(NOTE.length));
 });
 
 test("handed over mid-sentence: the first step waits for the rest of his words, then acts once", async () => {
@@ -1534,6 +1534,272 @@ test("his yes to what Bob asked, or to a step that waited for his word, is his w
   assert.equal(await vouch(asked, "What day is it for?", "send"), false);
   assert.equal(await vouch(null, "Yes", "send"), false);
   assert.deepEqual(bot.task.unasked, ["send"]);
+  bot.task = null;
+  bot.close();
+});
+
+// A payment that takes its time: the click asks whether he wanted it, like the app does, and then the screen is asked.
+function paying(script, states, options = {}) {
+  const t = setup(script, { settles: { pay: 60 }, watchEvery: 5, ...options });
+  const asked = [];
+  t.bot.link.pick = async (q) => {
+    asked.push(q);
+    if (q.act) return { asked: 0.95, ms: 1 };
+    if (q.outcome) {
+      const outcome = states.length > 1 ? states.shift() : states[0];
+      return { outcome, sure: 0.9, ms: 1 };
+    }
+    return { pick: null, sure: 0, done: null };
+  };
+  t.bot.act = async (steps) => {
+    t.out.acts.push(steps);
+    await t.bot.vouch({
+      step: steps[0],
+      item: { name: "Pay $25" },
+      kind: "pay",
+    });
+    return "The screen changed.";
+  };
+  return { ...t, asked: () => asked.filter((q) => q.outcome) };
+}
+
+test("a payment that's still going through: he waits for it, and says how it came out", async () => {
+  const { bot, out, event, say, hand, asked } = paying(
+    [
+      { calls: [["desktop", click({ finish: "Paid" })]] },
+      { text: "Paid. It arrives Friday." },
+    ],
+    ["working", "working", "through"],
+    { settles: { pay: 5000 } },
+  );
+  event("session.started");
+  say("Check out");
+  hand();
+  await until(() => out.done.length);
+  assert.equal(asked().length, 3);
+  assert.deepEqual(Object.keys(asked()[0].outcome), ["kind", "name", "ago_s"]);
+  assert.equal(asked()[0].outcome.name, "Pay $25");
+  assert.ok(
+    said(out, "thinking.append").some((m) =>
+      /You pressed “Pay \$25” and it's still going through/.test(m.content),
+    ),
+  );
+  bot.close();
+});
+
+test("still going through after a while: he says that, and tells him by himself when it has settled", async () => {
+  const { bot, out, event, say, hand } = paying(
+    [
+      { calls: [["desktop", click({ finish: "Paid" })]] },
+      { text: "It's still going through." },
+      { text: "It went through." },
+    ],
+    ["working"],
+  );
+  const states = ["working"];
+  const pick = bot.link.pick;
+  bot.link.pick = async (q) =>
+    q.outcome ? { outcome: states[0], sure: 0.9, ms: 1 } : pick(q);
+  event("session.started");
+  say("Check out");
+  hand();
+  await until(() => out.done.length === 1);
+  assert.match(
+    out.steps[1].input[0].output,
+    /it's still going through\. Don't press it again/,
+  );
+  assert.equal(out.done[0], "It's still going through.");
+  states[0] = "through";
+  await until(() => out.done.length === 2);
+  assert.equal(out.done[1], "It went through.");
+  assert.match(
+    text(out.steps[2]),
+    /A note from the app, not Jon's words: “Pay \$25” was still going/,
+  );
+  await wait(40);
+  assert.equal(out.steps.length, 3, "once");
+  bot.close();
+});
+
+test("it settles while he's making up his answer: he looks again before he says it", async () => {
+  const states = ["working"];
+  const { bot, out, event, say, hand } = paying(
+    [
+      { calls: [["desktop", click()]] },
+      (line) => {
+        states[0] = "through";
+        line({
+          type: "done",
+          id: "resp_x",
+          text: "It hasn't been confirmed yet.",
+        });
+      },
+      { text: "It went through." },
+    ],
+    ["working"],
+  );
+  const pick = bot.link.pick;
+  bot.link.pick = async (q) =>
+    q.outcome ? { outcome: states[0], sure: 0.9, ms: 1 } : pick(q);
+  event("session.started");
+  say("Check out");
+  hand();
+  await until(() => out.done.length);
+  assert.deepEqual(out.done, ["It went through."]);
+  assert.match(text(out.steps[2]), /“Pay \$25” has settled just now/);
+  bot.close();
+});
+
+test("the page has turned since the picture he answers from: one more look, once", async () => {
+  let looks = 0;
+  const { bot, out, event, say, hand } = setup(
+    [
+      { calls: [["desktop", click()]] },
+      { text: "Nothing yet." },
+      { text: "Three results." },
+    ],
+    { changed: async () => (looks++, true) },
+  );
+  event("session.started");
+  say("Search for mugs, what do you get?");
+  hand();
+  await until(() => out.done.length);
+  assert.deepEqual(out.done, ["Three results."]);
+  assert.equal(looks, 1);
+  assert.match(
+    text(out.steps[2]),
+    /changed since the picture you answered from/,
+  );
+  bot.close();
+});
+
+test("words his voice let go by are matched with the screen, and done when they fit", async () => {
+  const heard = [];
+  const make = (fits) => {
+    const t = setup([{ calls: [["desktop", click()]] }, { text: "NOTHING" }], {
+      untaken: 10,
+    });
+    t.bot.link.pick = async (q) =>
+      q.heard ? (heard.push(q.heard), { heard: fits, ms: 1 }) : null;
+    t.event("session.started");
+    return t;
+  };
+  let t = make(0.93);
+  t.say("The second one.");
+  await until(() => t.out.idle);
+  assert.deepEqual(heard[0], { said: "The second one.", before: [] });
+  assert.equal(t.out.acts.length, 1);
+  assert.match(text(t.out.steps[0]), /Jon, just now: The second one\./);
+  t.bot.close();
+  // Not about the screen: nothing happens.
+  t = make(0.1);
+  t.say("The second one.");
+  await wait(60);
+  assert.equal(heard.length, 2);
+  assert.equal(t.out.steps.length, 0);
+  t.bot.close();
+  // His voice took it up, by answering or by handing it over: not asked.
+  t = make(0.93);
+  t.say("What time is it?");
+  t.event("session.output_transcript.delta", { delta: "Ten past two." });
+  await wait(60);
+  assert.equal(heard.length, 2);
+  t.bot.close();
+});
+
+test("telling somebody something is asking to send it; telling Bob isn't", async () => {
+  const { bot } = setup();
+  let score = 0.3;
+  bot.link.pick = async () => ({ asked: score, ms: 1 });
+  const send = async (words) => {
+    bot.lines = [{ who: "him", text: words, at: 0, seen: 99 }];
+    bot.task = { controller: new AbortController(), said: words };
+    return bot.vouch({
+      step: { action: "press", text: "enter" },
+      kind: "send",
+    });
+  };
+  for (const yes of [
+    "Tell the builder I want my own cursor for Bob",
+    "Let Megan know I'm late",
+    "Ask Sam if Friday works",
+    "Pass that on",
+  ])
+    assert.equal(await send(yes), true, yes);
+  for (const no of [
+    "Tell me what it says",
+    "What does he want?",
+    "Tell him, but don't send it yet",
+  ])
+    assert.equal(await send(no), false, no);
+  bot.task = null;
+  bot.close();
+});
+
+test("what's open on his Mac goes with the picture, and again only when it changed", async () => {
+  let open = "Open on his Mac now, front first: Comet (in front); Claude.";
+  const { bot, out, event, say, hand } = setup(
+    [
+      { calls: [["desktop", click()]] },
+      { calls: [["desktop", click()]] },
+      { text: "Done." },
+    ],
+    { whatsOpen: () => open },
+  );
+  event("session.started");
+  say("Go to the builder chat");
+  hand();
+  const act = bot.act;
+  bot.act = async (...a) => {
+    if (out.acts.length)
+      open = "Open on his Mac now, front first: Claude (in front); Comet.";
+    return act(...a);
+  };
+  await until(() => out.done.length);
+  assert.match(text(out.steps[0]), /Open on his Mac now.*Claude/);
+  assert.doesNotMatch(text(out.steps[1]), /Open on his Mac now/);
+  assert.match(text(out.steps[2]), /Claude \(in front\)/);
+  bot.close();
+});
+
+test("a short answer to a question on the screen may be sent; the same words with nothing to answer may not", async () => {
+  const { bot } = setup();
+  const asked = [];
+  let fits = 0.9;
+  bot.link.pick = async (q) => {
+    asked.push(q);
+    return { asked: q.look ? fits : 0.02, ms: 1 };
+  };
+  const send = async (words, kind = "send", extra = {}) => {
+    asked.length = 0;
+    bot.lines = [{ who: "him", text: words, at: 0, seen: 99 }];
+    bot.task = {
+      controller: new AbortController(),
+      said: words,
+      ...extra,
+    };
+    return bot.vouch({
+      step: { action: "click" },
+      item: { name: "Submit" },
+      kind,
+    });
+  };
+  assert.equal(await send("The second one."), true);
+  assert.deepEqual(
+    asked.map((q) => [!!q.look, !!q.image]),
+    [
+      [false, false],
+      [true, true],
+    ],
+  );
+  fits = 0.2;
+  assert.equal(await send("The second one."), false);
+  fits = 0.9;
+  // Never for money, an assistant's job, or a wish to wait; there the page isn't even looked at.
+  assert.equal(await send("The second one.", "pay"), false);
+  assert.equal(await send("The second one.", "send", { handed: true }), false);
+  assert.equal(await send("The second one, but don't send it"), false);
+  assert.ok(!asked.some((q) => q.look));
   bot.task = null;
   bot.close();
 });

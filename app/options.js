@@ -19,6 +19,8 @@ const options = {
   astraWheel: flag,
   // Bob's quick engine (app/bob-duo.js): GPT-Live sees and talks, GPT-6.1 Terra is the hands. Off unless he turns it on.
   duo: flag,
+  // Bob's own cursor on the screen while he works (app/bob-cursor.js). On unless it's turned off.
+  bobCursor: flag,
   // Bob.app updates himself from his folder (app/bob-update.js).
   bobUpdates: flag,
   reviewMode: (value) => ["matters", "all", "never"].includes(value),

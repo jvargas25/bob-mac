@@ -5,6 +5,7 @@ const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { appFor } = require("./open-windows");
 
 // "My browser" (Jon, 12/27: Bob opened Chrome; "he had to correct me and ask me to close Chrome"). Comet when it's on this
 // Mac, that's the one he uses; else the one macOS opens links with.
@@ -19,7 +20,7 @@ const openTool = {
   type: "function",
   name: "open_on_mac",
   description:
-    "Open things on his Mac instantly, in front of him: apps by name, web pages in his own browser (several at once become tabs), and folders in Finder. Use it whenever opening is all it takes, before anything slower. Go straight to a site's search results by URL, e.g. amazon.com/s?k=flip+flops, walmart.com/search?q=flip+flops, google.com/search?q=…",
+    "Open things on his Mac instantly, in front of him, or bring an app that's already open to the front: apps by name, web pages in his own browser (several at once become tabs), and folders in Finder. Use it whenever opening is all it takes, before anything slower. Go straight to a site's search results by URL, e.g. amazon.com/s?k=flip+flops, walmart.com/search?q=flip+flops, google.com/search?q=…",
   parameters: {
     type: "object",
     properties: {
@@ -33,6 +34,11 @@ const openTool = {
         type: "array",
         items: { type: "string" },
         description: "Web addresses, 12 at most; each opens as a tab.",
+      },
+      in_browser: {
+        type: "boolean",
+        description:
+          "true: open the page in the browser although the app of that site is open on his Mac. Only when he asked for the browser, or the app can't get there.",
       },
       folders: {
         type: "array",
@@ -124,7 +130,7 @@ function place(name, home = os.homedir()) {
 
 async function openOnMac(
   args = {},
-  { exec = run, exists = fs.existsSync, home, browser = "" } = {},
+  { exec = run, exists = fs.existsSync, home, browser = "", open = [] } = {},
 ) {
   const apps = list(args.apps, 6).map((a) =>
     BROWSER.test(a) ? browser || "Safari" : a,
@@ -135,6 +141,20 @@ async function openOnMac(
     return "Nothing to open: give apps, urls or folders.";
   const done = [];
   const failed = [];
+  // The site has its own app here and it's open: that's where he is, not a new page of it.
+  if (!args.in_browser && urls.length && open.length)
+    for (const u of [...urls]) {
+      const app = appFor(
+        /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : "https://" + u,
+        open,
+      );
+      if (!app) continue;
+      urls.splice(urls.indexOf(u), 1);
+      if (!apps.includes(app)) apps.push(app);
+      failed.push(
+        `${u} (the ${app} app is already open, so it's in front now: go there in the app; if it really can't, call this again with in_browser true)`,
+      );
+    }
   for (const app of apps) {
     if (!/^[\p{L}\p{N}][\p{L}\p{N} .&'+-]{0,59}$/u.test(app)) {
       failed.push(`${app} (not an app name)`);
@@ -142,7 +162,11 @@ async function openOnMac(
     }
     try {
       await exec("/usr/bin/open", ["-a", app]);
-      done.push(app);
+      done.push(
+        open.some((a) => a.app.toLowerCase() === app.toLowerCase())
+          ? `${app} (it was open already; it's in front now)`
+          : app,
+      );
     } catch (error) {
       failed.push(`${app} (${error.message})`);
     }

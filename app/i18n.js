@@ -1,4 +1,9 @@
 const korean = {
+  "Bob’s cursor": "Bob의 커서",
+  "A blue arrow shows where Bob goes and clicks.":
+    "파란 화살표가 Bob이 움직이고 클릭하는 곳을 보여 줍니다.",
+  "Off: Bob works without showing where he is.":
+    "꺼짐: Bob이 어디에 있는지 표시하지 않고 작업합니다.",
   "New engine (test)": "새 엔진(테스트)",
   "Press your shortcut and talk. Bob watches your screen live while a fast model does the clicking. Your voice and screen go to OpenAI while he listens, about $4 an hour on your API account. He stops after a quiet minute.":
     "단축키를 누르고 말하세요. Bob이 화면을 실시간으로 보고, 빠른 모델이 클릭합니다. Bob이 듣는 동안 음성과 화면이 OpenAI로 전송되며 API 계정에 시간당 약 $4가 청구됩니다. 1분 동안 조용하면 멈춥니다.",
@@ -812,6 +817,11 @@ const korean = {
 };
 
 const simplifiedChinese = {
+  "Bob’s cursor": "Bob 的光标",
+  "A blue arrow shows where Bob goes and clicks.":
+    "蓝色箭头会显示 Bob 移动和点击的位置。",
+  "Off: Bob works without showing where he is.":
+    "关闭：Bob 工作时不显示他在哪里。",
   "New engine (test)": "新引擎（测试）",
   "Press your shortcut and talk. Bob watches your screen live while a fast model does the clicking. Your voice and screen go to OpenAI while he listens, about $4 an hour on your API account. He stops after a quiet minute.":
     "按下快捷键后直接说话。Bob 会实时查看你的屏幕，由快速模型负责点击。Bob 聆听时，你的语音和屏幕会发送给 OpenAI，API 账户每小时约 $4。安静一分钟后会停止。",
@@ -1629,6 +1639,11 @@ const simplifiedChinese = {
 };
 
 const traditionalChinese = {
+  "Bob’s cursor": "Bob 的游標",
+  "A blue arrow shows where Bob goes and clicks.":
+    "藍色箭頭會顯示 Bob 移動和點擊的位置。",
+  "Off: Bob works without showing where he is.":
+    "關閉：Bob 工作時不顯示他在哪裡。",
   "New engine (test)": "新引擎（測試）",
   "Press your shortcut and talk. Bob watches your screen live while a fast model does the clicking. Your voice and screen go to OpenAI while he listens, about $4 an hour on your API account. He stops after a quiet minute.":
     "按下快速鍵後直接說話。Bob 會即時查看你的螢幕，由快速模型負責點擊。Bob 聆聽時，你的語音和螢幕會傳送給 OpenAI，API 帳戶每小時約 $4。安靜一分鐘後會停止。",

@@ -49,6 +49,8 @@ const { BobDuo } = require("./bob-duo");
 const { Hands, pickAstra } = require("./astra");
 const { pair: pairDashboard, BobLink } = require("./bob");
 const { whyNot, sayWhetherHere } = require("./handoffs");
+const { BobCursor } = require("./bob-cursor");
+const { whatsOpen, openNow, tryOnce } = require("./open-windows");
 const { BobUpdates, readBuild } = require("./bob-update");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -322,6 +324,39 @@ const shared = () => {
   return display;
 };
 const apiKey = () => readKey(provider(), config, safeStorage, providerEnv);
+// Bob's own cursor: on the Mac, with the quick engine, unless it's switched off (Preferences → Voice).
+const bobCursor = new BobCursor({
+  on: () =>
+    (mac || !!process.env.BOB_CURSOR) &&
+    config.provider === "bob" &&
+    !!config.duo &&
+    config.bobCursor !== false,
+  // He comes out of the bar.
+  start: () => {
+    if (!bar || bar.isDestroyed()) return null;
+    const b = bar.getBounds();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  },
+  make: (file, size) => {
+    const win = windowFor(file, {
+      ...size,
+      focusable: false,
+      // It may go anywhere, also over the menu bar.
+      enableLargerThanScreen: true,
+      ...(mac ? { type: "panel" } : {}),
+    });
+    win.setAlwaysOnTop(true, "screen-saver");
+    win.setIgnoreMouseEvents(true);
+    return win;
+  },
+});
+// A step's place (0 to 1000 across the main display) in points.
+function onDisplay(s) {
+  const b = primary().bounds;
+  const at = (v, from, size) =>
+    from + Math.min(size - 1, Math.round((v * size) / 1000));
+  return { x: at(s.x, b.x, b.width), y: at(s.y, b.y, b.height) };
+}
 const guard = new Guard({
   access: platformAccess(),
   bounds: () => {
@@ -341,13 +376,21 @@ const guard = new Guard({
   read: () => media("frame"),
   pointer: () => {
     if (compositor) return null;
-    const p = screen.getCursorScreenPoint();
     const b = primary().bounds;
-    return {
+    const at = (p) => ({
       x: ((p.x - b.x) * 1000) / b.width,
       y: ((p.y - b.y) * 1000) / b.height,
+    });
+    return {
+      ...at(screen.getCursorScreenPoint()),
+      bob: bobCursor.shown ? at(bobCursor.at) : null,
     };
   },
+  pointAt: async (step) => {
+    await bobCursor.to(onDisplay(step));
+    return bobCursor.shown;
+  },
+  flourish: () => bobCursor.busy(),
   front: frontApp,
   approve: async (proposal) => {
     let keyboard = false;
@@ -748,6 +791,7 @@ function settings() {
     astra: config.astra === true,
     astraWheel: config.astraWheel !== false,
     duo: duo() && connection === "bob",
+    bobCursor: config.bobCursor !== false,
     // This Mac is Bob's, whichever AI is chosen now.
     paired: !!bobBuild || !!config.bobSecret,
     // Astra at the wheel hears him through this Mac's speech recognizer.
@@ -1288,6 +1332,7 @@ function clearOverlay() {
   }
 }
 function cancel() {
+  leaveScreen(true);
   // Whisper interrupts at speech onset, before we know the next command.
   guard.reset(numbers.active);
   disarm();
@@ -1319,9 +1364,27 @@ function listeningTip() {
     ? tr("Opensky · Sharing screen and microphone")
     : tr("Opensky · Listening");
 }
+// Bob is done on the screen, or Jon has taken over: his cursor goes, and the pointer goes back to where Jon had it, if
+// it's still where Bob left it.
+let home = null;
+let borrowed = null;
+function leaveScreen(his = false) {
+  const [from, to] = [borrowed, home];
+  home = borrowed = null;
+  bobCursor.rest(his ? 0 : undefined);
+  if (his || !from || !to || compositor) return;
+  const now = screen.getCursorScreenPoint();
+  if (Math.hypot(now.x - from.x, now.y - from.y) > 3) return;
+  try {
+    driver.move(mac ? to : screen.dipToScreenPoint(to));
+  } catch {
+    // It stays where it is.
+  }
+}
 function finish(message, kind = "done") {
   // The quick engine has looked again since, and says itself what came of it.
   const looked = provider() === "bob" && duo();
+  if (looked) leaveScreen();
   if (!looked && (guard.unverified || guard.unverifiedClick)) {
     kind = "notice";
     message = unsure(tr);
@@ -1373,6 +1436,7 @@ function arm() {
       const pointer = moved(current);
       if (pointer || driver.typing() || bar.isFocused()) {
         // The quick engine yields to him and goes on afterwards. The bar in front means he has something to say.
+        leaveScreen(true);
         if (live?.nudged && !bar.isFocused()) {
           live.nudged(pointer ? "the pointer moved" : "a key was pressed");
           moved = watchMovement(config.pointerMode);
@@ -1860,6 +1924,7 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       didAt = performance.now();
     }
     if (before.pressed) {
+      if (a.includes("click")) bobCursor.press();
       await delay(55);
       await verify();
       if (guard.unverified) break;
@@ -1926,6 +1991,11 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
           Math.min(bounds.height - 1, Math.round((s.y * bounds.height) / 1000)),
       };
       const start = last;
+      // Where the pointer was before Bob took it: he puts it back when he's done.
+      if (careful) home ??= start;
+      if (careful && a !== "move" && !a.includes("click"))
+        await bobCursor.to(p);
+      if (careful) borrowed = p;
       const frames = config.slow ? 16 : 1;
       for (let i = 1; i <= frames; i++) {
         await check();
@@ -1983,6 +2053,7 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       if (s.hold && driver.clickWith)
         await driver.clickWith(last, button, count, s.hold);
       else await driver.click(last, button, count);
+      if (careful) bobCursor.press();
     }
     if (a === "scroll") {
       await check();
@@ -2186,9 +2257,15 @@ function connect() {
           peer: (message) => ui("peer", message),
           closer: (area) => media("closer", area),
           browser: browser(),
-          macAction: (name, args) => runMac(name, args, { browser: browser() }),
+          macAction: (name, args) =>
+            runMac(name, args, { browser: browser(), open: whatsOpen() }),
+          whatsOpen: () => openNow(whatsOpen()),
           readPage: (args, signal) => readWholePages(args, signal),
           calm: (first) => calmed(null, first, true),
+          // What he answers from, and whether that's still what's on the screen when he's about to speak.
+          seen: () => (compositor ? null : media("seen")),
+          changed: async () =>
+            !compositor && !guard.restless && (await media("changed")),
           // A film, or an answer being written in a chat, never goes quiet. Known before he acts, not from its page seeming
           // to turn. True when it does.
           moves: async () => {
@@ -2210,6 +2287,7 @@ function connect() {
               hand: false,
             }),
           idle: () => {
+            leaveScreen();
             guard.reset(numbers.active);
             visibility?.restore();
             disarm();
@@ -2825,6 +2903,8 @@ else
       ...primary().bounds,
     });
     overlay.setIgnoreMouseEvents(true);
+    bobCursor.prepare();
+    tryOnce(path.join(app.getPath("userData"), "open-windows.trying"));
     bar = windowFor("bar", {
       ...compact,
       ...(mac ? { type: "panel" } : type),

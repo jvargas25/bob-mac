@@ -223,11 +223,55 @@ to ask bob here anything and get context and instruction back."
   A later answer goes to them with the next step, or starts the job again, unless he said never mind. It's for them, not read out,
   and never his OK. The logs say `asked home, answered after 3024 ms`.
 
+### Not before it's settled
+
+What pays, sends or signs can take a while. After such a step (`vouch` marks it as `task.stake`) the app asks the dashboard what has
+become of it, by the screen: through, still working, failed, wanting something first, or something else on the screen
+(`POST /api/face/pick` with `outcome`). It waits up to 16 s for a payment and 8 s for the rest, or until he says something; the bar
+says "Waiting for it to go through…".
+
+- Still working after that: Bob says exactly that, never presses it again, and keeps an eye on it for three minutes (`keepWatch`).
+  When it has settled he looks, and says how it came out by himself.
+- Right before he answers, he checks once more (`sinceThen`): what was still working has settled, or the page has turned since the
+  picture he answers from. Then he looks again first, once a job.
+
+On a practice checkout with the real model: 9 s to go through, he answered 1 s after; 27 s, "it's still processing" at 17 s and "the
+payment went through" 1 s after it had; declined after 5 s, said so 2 s later. Before, he gave up after three looks.
+
+### What he says and what's on the screen
+
+A short or vague answer ("the second one") is about what's open there. The dashboard's rules tell his voice and his hands so. When
+his voice lets words go by all the same, neither handed over nor answered in 0.9 s, the app asks whether they fit the screen
+(`notTaken`, `pick` with `heard`): from 0.6 on, the hands start on them. On the practice desktop an answer to an open question got
+0.95 and was picked; talk with somebody else in the room got 0.00. Sending such an answer is checked with the picture too
+(`answersIt`): what's marked there has to be what he said. That's for sending only, never for paying, deleting or agreeing.
+
+### What's already open
+
+`app/open-windows.js` asks macOS for the list of windows: the apps, their titles, which is in front. It goes to the hands with the
+picture when it has changed, and into no log. `open_on_mac` uses it: a site whose own app is open means that app, which comes to the
+front instead of a new page (`in_browser` overrides that).
+
+### Bob's cursor
+
+A blue arrow glides to each place Bob clicks or scrolls, and a ring shows the click (`app/bob-cursor.js`; Preferences → Voice →
+Bob's cursor). It comes out of the bar, stays while he works, and goes when he's done or when Jon takes the mouse. The pointer
+itself goes back to where Jon had it.
+
+- Both are tiny windows that let every click through. The arrow stands beside the spot, not on it, so asking macOS what's at that
+  spot finds the app's own button.
+- They're in Bob's own pictures. The arrow is no bigger than what's left out around a pointer there (`REACH` in
+  `app/controls/patch.js`) and rests without moving; the ring is gone after 140 ms, and `after` waits for that before it says that
+  nothing changed.
+- It costs up to 0.12 s a click. If the windows can't be made, he works without them.
+
 ## Files
 
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
   Mac" with the code), the session (`POST /api/face/secret`), Bob's tools (`POST /api/face/tool`), and the
   answer stream (`/api/face/events`).
+- `app/bob-cursor.js` (with `cursor.html`, `ring.html`, `cursor-view.js`): Bob's own cursor.
+- `app/open-windows.js`: the apps and windows that are open, and which app a site belongs to.
 - `app/handoffs.js`: whether a job from the phone or an agent opens here, and whether he's at this Mac.
 - `app/bob-live.js`: `BobLive`, Opensky's live loop (`app/realtime.js`) with the dashboard's session, Bob's
   tools, his voice and his answers.

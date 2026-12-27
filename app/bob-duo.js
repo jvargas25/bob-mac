@@ -206,6 +206,8 @@ const NOTE = [
   "To read, don't scroll: read_page gives all the text of the page, also the reviews far below, and with tabs that of the tabs after it too. Judge from that. When he wants the best of something, read all of them, weigh what many buyers say over one, and answer with that thing's name and why in a sentence.",
   "A page that wants to know whether he's human is his to do, never yours: leave it, go on with the other tabs, and tell him which one needs him.",
   "Something you need and can't see here (which address, what was agreed, how he wants it): ask_bob, that's you with his notes and mail at hand. Don't guess, and don't ask him what you can find out there. The answer is for you: use it, and go on.",
+  "Know what's already open before you open anything: the list of his apps and windows comes with the picture. An app or a window that's there gets used: bring it to the front (open_on_mac with the app's name; one window of several in the app's Window menu), or go to the tab that's open. A site whose app is open means that app, never a new page of the site.",
+  "After a step that pays, sends or signs, the app waits with you until it's settled and says how it looks. Still going through isn't failed and isn't done: say exactly that, never press it again, and you'll be called when it settles.",
   "Say what's missing before anything else. If you got through only a part (three of the five, no reviews on two), that comes first: \"I've only read three of the five; two still want a check from you.\" Then what you know so far, as that. Never answer another question than the one he asked, and never give one review or one page as the answer to a comparison.",
   'Tidy up: a tab or window you opened only for a step of a job, close it when the job is done, unless he asked for it to be open. "Close your tabs" means every one on the list of what you opened and none of his own: click each in the tab bar and press primary+w, from right to left so the others stay in place, then look at the bar before you finish.',
   "Only you can reach this Mac's screen and files: never hand those to work_on or another tool. If you can't do it here, say so plainly.",
@@ -284,7 +286,8 @@ const DONE = 0.6;
 const ASKED = [0.2, 0.5];
 const COOKIES = /cookie|^(?:accept|reject|decline|allow|deny) all$/i;
 const PLAINLY = {
-  send: /\b(?:send|submit|post|publish|share|reply|tweet)\b/i,
+  // "Tell Sam that…" is asking to send it. "Tell me" isn't.
+  send: /\b(?:(?:send|submit|post|publish|share|reply|respond|tweet|report|message|text|answer|pass (?:it |this |that )?(?:on|along))|(?:tell|ask|let|thank|remind|write)\s+(?!me\b|us\b)[\p{L}'’]+)\b/iu,
   pay: /\b(?:pay|buy|order|book|purchase|check ?out|reserve)\b/i,
   delete: /\b(?:delete|remove|trash|erase|discard|close|get rid of|clear)\b/i,
   move: /\b(?:move|rename|put|file)\b/i,
@@ -371,6 +374,23 @@ const LONG_GAP = 800;
 const LONG_MAX = 60_000;
 // How long the hands wait for an answer from the Bob at the dashboard. Later, it still comes, and the job goes on with it.
 const ASK_WAIT = 75_000;
+// What pays, sends or signs can take a while to go through. So long he waits before he says anything (ms); then he says it's
+// still going through, keeps an eye on it, and tells him when it has settled. (12/27: he had spoken too soon.)
+const SETTLES = { pay: 16_000, send: 8000, agree: 8000 };
+const OUTCOME = 0.55;
+const OUTCOME_AGAIN = 0.4;
+const LONG_WAIT = 4000;
+const EVERY = 450;
+const WATCH_FOR = 3 * 60_000;
+const WATCH_EVERY = 1500;
+// Said by him, and this long after the last word neither handed over nor answered: does it fit what's on the screen? A short
+// answer to a question that's open there was let go by once.
+const UNTAKEN = 900;
+const FITS = 0.6;
+// So sure that sending it sends his answer: his words and what's marked there say the same.
+const ANSWERS = 0.7;
+// An answer is this many words at most.
+const SHORT = 14;
 // What he says this soon after an agent's job stopped with a question, or for his word, is about that job.
 const ABOUT_IT = 3 * 60_000;
 
@@ -413,6 +433,10 @@ class BobDuo {
     // What the last job ended on: a question to him, or a step that waits for his word.
     this.proposed = null;
     this.askWait = callbacks.askWait ?? ASK_WAIT;
+    this.settles = callbacks.settles ?? SETTLES;
+    this.watchEvery = callbacks.watchEvery ?? WATCH_EVERY;
+    this.untaken = callbacks.untaken ?? UNTAKEN;
+    this.openTold = "";
     // What was done so far, for a fresh start: [{said, result, did}], and what he opened or made on the way.
     const before =
       callbacks.carried ?? (this.now() - carried.at < CARRY_FOR ? carried : {});
@@ -521,7 +545,10 @@ class BobDuo {
         if (typeof e.delta === "string") this.hear(e.delta);
         break;
       case "session.output_transcript.delta":
-        if (typeof e.delta === "string") this.add("bob", e.delta);
+        if (typeof e.delta === "string") {
+          this.add("bob", e.delta);
+          this.spokeAt = this.now();
+        }
         break;
       case "session.delegation.created":
         if (e.delegation?.id) this.handed(String(e.delegation.id));
@@ -560,8 +587,11 @@ class BobDuo {
     this.heardAt = this.now();
     this.partial?.(line.text.trim());
     // "Never mind" while an answer was still to come: the job isn't picked up again when it does.
-    if (!this.task && STOP.test(line.text.slice(line.seen)))
+    if (!this.task && STOP.test(line.text.slice(line.seen))) {
       this.asking.clear();
+      this.watch = null;
+    }
+    this.notTaken();
     // Stopped at the first word. What follows it is what he wants instead ("Wait, make it Saturday"), and stays unseen.
     if (this.task && !line.halted && STOP.test(line.text.slice(line.seen))) {
       line.halted = true;
@@ -577,6 +607,39 @@ class BobDuo {
       }, BYE_AFTER);
       this.leaving.unref?.();
     }
+  }
+  // His voice let these words go by: neither handed over nor answered. If they fit what's open on his screen, they're for Bob.
+  notTaken() {
+    clearTimeout(this.fitting);
+    if (!this.link.pick) return;
+    this.fitting = setTimeout(async () => {
+      const heard = this.heardAt;
+      const free = () =>
+        !this.closed &&
+        this.live &&
+        !this.task &&
+        this.heardAt === heard &&
+        !((this.spokeAt || 0) >= heard) &&
+        this.unheard();
+      const line = this.lines.findLast((l) => l.who === "him");
+      const said = line?.text.slice(line.seen).trim();
+      if (!free() || !said || this.dictating() || BYE.test(said)) return;
+      const before = this.lines
+        .filter((l) => l !== line && l.text.trim())
+        .slice(-5)
+        .map((l) => `${this.whose(l)}: ${l.text.trim()}`);
+      try {
+        const image = await this.frame(true);
+        if (!image || !free()) return;
+        const r = await this.link.pick({ image, heard: { said, before } });
+        if (r?.heard == null) return;
+        this.log(`not taken up: about the screen ${r.heard.toFixed(2)}`);
+        if (r.heard >= FITS && free()) this.begin();
+      } catch {
+        // Then it's as it was: his voice decides.
+      }
+    }, this.untaken);
+    this.fitting.unref?.();
   }
   // What he's said that the hands haven't been given yet.
   fresh() {
@@ -673,6 +736,7 @@ class BobDuo {
       typed: true,
       handed: true,
       by: about.by,
+      note: about.note,
     });
     return this.begin(true, { ...about, handed: true });
   }
@@ -778,7 +842,17 @@ class BobDuo {
       : "";
     const hint = await Promise.race([names, delay(NAMES_WAIT).then(() => "")]);
     const what = `The screen now, ${size.w} pixels wide and ${size.h} high:`;
-    return [words(hint ? `${hint}\n${what}` : what), image(url)];
+    Promise.resolve(this.seen?.()).catch(() => {});
+    // What's open on his Mac, when it isn't what the hands know already.
+    const open = this.whatsOpen?.() || "";
+    const news = open !== this.openTold ? open : "";
+    // How many, never which: whether this works on his Mac.
+    if (this.whatsOpen && !this.openSaid) {
+      this.openSaid = true;
+      this.log(`open apps: ${open ? open.split("; ").length : "not known"}`);
+    }
+    this.openTold = open;
+    return [words([news, hint, what].filter(Boolean).join("\n")), image(url)];
   }
   // What the hands are told for a new task: the talk they haven't had yet (all of it when they start afresh), so
   // "yes" and "the other one" make sense.
@@ -806,9 +880,11 @@ class BobDuo {
       past &&
         `${thread.id ? "Said since" : "The conversation so far"}:\n${past}`,
       news,
-      this.task?.by
-        ? `The job ${this.task.by} handed you, in their words, not ${this.user}'s: ${said}`
-        : `${this.user}, just now: ${said}`,
+      this.task?.note
+        ? `A note from the app, not ${this.user}'s words: ${said}`
+        : this.task?.by
+          ? `The job ${this.task.by} handed you, in their words, not ${this.user}'s: ${said}`
+          : `${this.user}, just now: ${said}`,
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -817,6 +893,7 @@ class BobDuo {
   whose(l) {
     if (l.who === "bob") return "Bob";
     if (!l.handed) return this.user;
+    if (l.note) return "Note";
     return l.by ? `${l.by}, his assistant` : "Handed over";
   }
   memory(all = true) {
@@ -955,7 +1032,20 @@ class BobDuo {
       if (!turn.calls.length) {
         // He added something while this was being finished: carry on with it.
         const more = this.fresh();
-        if (!more || ONLY_STOP.test(more)) return turn.text;
+        if (!more || ONLY_STOP.test(more)) {
+          // Before he says it: is it still true?
+          const since = more ? "" : await this.sinceThen(task);
+          if (signal.aborted) return "";
+          if (!since) return turn.text;
+          input = [
+            {
+              type: "message",
+              role: "user",
+              content: [words(since), ...(await this.look())],
+            },
+          ];
+          continue;
+        }
         task.again = false;
         input = [
           {
@@ -1050,6 +1140,7 @@ class BobDuo {
     );
   }
   forget() {
+    this.openTold = "";
     this.thread = { id: null, at: 0, steps: 0, owed: [] };
   }
   // One call: on the Mac at once, or on the dashboard. What went wrong goes back to the hands when they can fix it.
@@ -1266,6 +1357,109 @@ class BobDuo {
       ? "No answer to that. Go on without it, or ask him."
       : `${answer.text}\n(From yourself at the dashboard, for you: use it and go on. It isn't his OK to send, pay or delete anything.)`;
   }
+  // What has become of the step that pays, sends or signs, by the screen now: through, working, failed, needs or elsewhere;
+  // null when nobody can say.
+  async cameOf(stake, signal) {
+    if (!this.link.pick) return null;
+    try {
+      const image = await this.frame(true);
+      if (!image) return null;
+      const r = await this.link.pick(
+        {
+          image,
+          outcome: {
+            kind: stake.kind,
+            name: stake.name,
+            ago_s: Math.round((this.now() - stake.at) / 1000),
+          },
+          // For a dashboard that doesn't know that question yet.
+          done: "It went through.",
+        },
+        signal,
+      );
+      if (r?.outcome) {
+        // Half sure, twice the same: good enough.
+        const again = stake.maybe === r.outcome && r.sure >= OUTCOME_AGAIN;
+        stake.maybe = r.outcome;
+        return r.sure >= OUTCOME || again ? r.outcome : "working";
+      }
+      return r?.done == null ? null : r.done >= DONE ? "through" : "working";
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      return null;
+    }
+  }
+  // Wait with him until it's settled, for as long as that kind of step usually takes.
+  async settled(task, stake) {
+    const { signal } = task.controller;
+    const limit = this.settles[stake.kind];
+    for (let first = true; ; first = false) {
+      stake.state = await this.cameOf(stake, signal);
+      if (signal.aborted) return;
+      const waited = this.now() - stake.at;
+      if (stake.state !== "working" || waited >= limit || this.unheard()) {
+        this.log(
+          `came of ${stake.kind}: ${stake.state ?? "nobody knows"} after ${Math.round(waited)} ms`,
+        );
+        return;
+      }
+      if (first) {
+        this.show(this.tr?.("Waiting for it to go through…") ?? "Waiting…");
+        this.send("session.thinking.append", {
+          delegation_id: this.delegation ?? null,
+          content: `You pressed “${stake.name || stake.kind}” and it's still going through. Say nothing about how it came out until you're told.`,
+        });
+      }
+      await delay(EVERY, signal);
+    }
+  }
+  // Something for the hands to look at before their answer is said: what was still going through has settled, or the screen has
+  // turned since the picture they answered from.
+  async sinceThen(task) {
+    const { stake } = task;
+    const { signal } = task.controller;
+    if (stake?.state === "working") {
+      stake.state = await this.cameOf(stake, signal);
+      if (stake.state && stake.state !== "working") {
+        this.log(`came of ${stake.kind}: ${stake.state}, just before he spoke`);
+        return `Wait: “${stake.name || "that step"}” has settled just now. This is the screen now. Say how it came out, or go on with the job.`;
+      }
+      return "";
+    }
+    if (!task.did?.length || task.lookedAgain) return "";
+    task.lookedAgain = true;
+    if (!(await Promise.resolve(this.changed?.()).catch(() => false)))
+      return "";
+    this.log("looked again before speaking");
+    return "The screen has changed since the picture you answered from. This is how it is now. If your answer still holds, give it again; if not, say what's true now, or go on with the job.";
+  }
+  // He has said it's still going through. When it settles, he looks and says how it came out, by himself.
+  keepWatch(stake) {
+    const watch = (this.watch = { until: this.now() + WATCH_FOR });
+    const on = () =>
+      this.watch === watch && !this.closed && this.now() < watch.until;
+    (async () => {
+      for (let away = 0; on() && away < 4;) {
+        await delay(this.watchEvery);
+        if (!on() || this.task) continue;
+        const state = await this.cameOf(stake).catch(() => null);
+        if (!on() || this.task) continue;
+        if (state === "elsewhere") away++;
+        else if (state && state !== "working") {
+          this.watch = null;
+          this.log(
+            `came of ${stake.kind}: ${state} after ${this.now() - stake.at} ms, told him`,
+          );
+          this.handedOn(
+            `“${stake.name || "The step"}” was still going through when you last spoke to him. It has settled now. Look, and tell him in a few words how it came out. Do nothing else.`,
+            { note: true },
+          );
+          return;
+        }
+      }
+      if (this.watch === watch) this.watch = null;
+    })();
+  }
   async drive(task, call, args) {
     let steps;
     call.look = true;
@@ -1283,6 +1477,7 @@ class BobDuo {
       const said = steps.some((s) => s.name != null);
       const kinds = kindsOf(steps);
       const from = this.now();
+      const earlier = task.stake;
       call.output = String(
         (await this.act(steps, false, {
           pick: (step, items) => this.pick(task, step, items),
@@ -1345,6 +1540,28 @@ class BobDuo {
           call.finish = finish;
         else if (unsure && calm)
           call.output += ` Still nothing after ${(calm.ms / 1000).toFixed(1)} s.`;
+      }
+      // It pays, sends or signs: how it came out decides what he says, not the first look at it.
+      const { stake } = task;
+      if (stake && stake !== earlier && this.settles[stake.kind]) {
+        await this.settled(task, stake);
+        if (task.controller.signal.aborted) return;
+        const said = {
+          through:
+            this.now() - stake.at > LONG_WAIT
+              ? " It took a while and has gone through, by the look of it. If that's the end of the job, tell him so in a few words: he has been waiting."
+              : " It has gone through, by the look of it.",
+          failed: " It didn't work, by the look of it.",
+          needs: " It has stopped and wants something first.",
+          working: ` ${Math.round((this.now() - stake.at) / 1000)} seconds after “${stake.name || "that step"}” it's still going through. Don't press it again. If there's nothing else to do, tell him just that: it's still going through, and you'll tell him when it has.`,
+        }[stake.state];
+        if (said) call.output += said;
+        // What the bar was to say was written before it went through.
+        if (
+          ["working", "failed", "needs"].includes(stake.state) ||
+          this.now() - stake.at > LONG_WAIT
+        )
+          call.finish = undefined;
       }
       task.missed =
         UNSURE.test(call.output) || /^Step 1 /.test(call.output)
@@ -1409,11 +1626,25 @@ class BobDuo {
   // Before something is sent, paid or deleted, with no question on his screen: did his own words lead to it? Only his words
   // go along, never the page's. Once a job for each kind; no answer, and only plain words of his will do.
   async vouch({ step, item, kind }) {
-    const { task } = this;
-    if (!task || !this.link.pick || task.vouched?.includes(kind)) return true;
     // Closing a tab deletes nothing, and a cookie banner is in the way of everything.
     if (step.action === "press" && /^primary\+w$/i.test(step.text)) return true;
     if (kind === "agree" && COOKIES.test(item?.name || "")) return true;
+    const ok = await this.askedFor({ step, item, kind });
+    // It's about to happen: what became of it is watched from here (settled).
+    if (ok && this.task)
+      this.task.stake = {
+        kind,
+        name: String(
+          item?.name || (step.action === "press" ? step.text : ""),
+        ).slice(0, 80),
+        at: this.now(),
+        state: null,
+      };
+    return ok;
+  }
+  async askedFor({ step, item, kind }) {
+    const { task } = this;
+    if (!task || !this.link.pick || task.vouched?.includes(kind)) return true;
     const his = `${this.user}: `;
     const said = [
       ...this.earlier
@@ -1463,9 +1694,44 @@ class BobDuo {
     this.log(`asked? ${kind} ${r.ms} ms, ${Number(r.asked).toFixed(2)}`);
     // "Yes" to "Shall I send it?" is as plain.
     const go = plain || GO.test("\n" + (said.at(-1) || ""));
-    if (r.asked < ASKED[go ? 0 : 1]) return this.holdBack(task, kind);
+    if (
+      r.asked < ASKED[go ? 0 : 1] &&
+      !(await this.answersIt(task, kind, item, step, said))
+    )
+      return this.holdBack(task, kind);
     task.vouched = [...(task.vouched || []), kind];
     return true;
+  }
+  // "The second one" and Submit: his words mean nothing without the question that's open on the screen, so for sending an answer,
+  // and nothing else, it's asked again with the picture.
+  async answersIt(task, kind, item, step, said) {
+    const words = said.at(-1) || "";
+    if (
+      kind !== "send" ||
+      task.handed ||
+      NOT.test(words) ||
+      words.split(/\s+/).length > SHORT
+    )
+      return false;
+    const image = await this.frame(true).catch(() => "");
+    if (!image) return false;
+    const r = await this.link
+      .pick(
+        {
+          image,
+          job: said.slice(-3).join("\n"),
+          act: {
+            kind,
+            name: item?.name || (step.action === "press" ? step.text : ""),
+          },
+          look: true,
+        },
+        task.controller.signal,
+      )
+      .catch(() => null);
+    if (r?.asked == null) return false;
+    this.log(`answers it? ${r.ms} ms, ${Number(r.asked).toFixed(2)}`);
+    return r.asked >= ANSWERS;
   }
   holdBack(task, kind) {
     task.unasked = [...(task.unasked || []), kind];
@@ -1559,6 +1825,7 @@ class BobDuo {
     }
     this.tell(result);
     this.done(result);
+    if (task.stake?.state === "working") this.keepWatch(task.stake);
   }
   // To the agent whose job it was: what came of it, or what it's waiting for, and then what came of that.
   reportBack(task, ok, text, waits = false) {
@@ -1644,6 +1911,7 @@ class BobDuo {
   }
   halt(why) {
     this.asking.clear();
+    this.watch = null;
     if (!this.stopTask()) return;
     this.send("session.thinking.append", {
       delegation_id: this.delegation ?? null,
@@ -1721,7 +1989,7 @@ class BobDuo {
     if (this.closed) return;
     this.quiet = setTimeout(() => {
       if (this.closed || !this.live) return;
-      if (this.task) return this.rest();
+      if (this.task || this.watch) return this.rest();
       this.link.log?.("duo quiet: stopped listening and watching");
       this.standBy?.();
     }, QUIET_FOR);
@@ -1741,6 +2009,8 @@ class BobDuo {
     this.live = false;
     clearTimeout(this.quiet);
     clearTimeout(this.leaving);
+    clearTimeout(this.fitting);
+    this.watch = null;
     this.peer?.({ close: true });
     this.stopEvents?.();
     this.hush?.();

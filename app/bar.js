@@ -564,6 +564,7 @@ const frameCanvas = document.createElement("canvas");
 // The screen in small gray squares, to tell when it has changed and when it's quiet again (app/calm.js).
 const glanceCanvas = document.createElement("canvas");
 let glanced = null;
+let seen = null;
 function glance() {
   const { w, h } = Calm.SIZE;
   const c = glanceCanvas;
@@ -591,6 +592,12 @@ async function media(kind, arg, fresh = false) {
     glanced = glance();
     return true;
   }
+  // seen: the screen as Bob just got it. changed: is it another page by now?
+  if (kind === "seen") {
+    seen = glance();
+    return true;
+  }
+  if (kind === "changed") return !!seen && Calm.turned(seen, glance());
   if (kind === "calm") return Calm.calm(glance, glanced, arg);
   if (kind === "moves") return Calm.moves(glance);
   if (kind === "record") {

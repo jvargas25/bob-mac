@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Bob’s cursor</title>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <link rel="stylesheet" href="tokens.css" />
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+      }
+      svg {
+        display: block;
+        transform-origin: 2px 2px;
+      }
+      path {
+        fill: var(--color-sky);
+        stroke: var(--color-primary);
+        stroke-width: 2;
+        stroke-linejoin: round;
+      }
+      .press {
+        animation: press var(--press) ease-out;
+      }
+      @keyframes press {
+        40% {
+          transform: scale(0.78);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- The tip is at 1.5, 1.5. -->
+    <svg id="mark" width="25" height="30" viewBox="0 0 25 30">
+      <path d="M1.5 1.5 L22.5 16.2 L12.9 17.6 L7.6 27 Z" />
+    </svg>
+    <script src="cursor-view.js"></script>
+  </body>
+</html>

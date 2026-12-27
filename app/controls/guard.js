@@ -73,6 +73,8 @@ class Guard {
     reviewMode = () => "all",
     trusted = () => false,
     vouch = null,
+    pointAt = null,
+    flourish = null,
     front = () => null,
     pointer = () => null,
   }) {
@@ -91,6 +93,9 @@ class Guard {
       reviewMode,
       trusted,
       vouch,
+      // Bob's own cursor (app/bob-cursor.js): goes to the place first; and how long his click's ring is still in the pictures.
+      pointAt,
+      flourish,
       front,
       pointer,
     });
@@ -209,10 +214,17 @@ class Guard {
   // moved (then both pictures show it alike).
   pointers(was) {
     const now = this.pointer();
-    if (!was || !now) return [];
-    return Math.abs(was.x - now.x) < 3 && Math.abs(was.y - now.y) < 3
-      ? []
-      : [was, now];
+    const between = (a, b) =>
+      !a && !b
+        ? []
+        : a && b && Math.abs(a.x - b.x) < 3 && Math.abs(a.y - b.y) < 3
+          ? []
+          : [a, b].filter(Boolean);
+    return [
+      ...(was && now ? between(was, now) : []),
+      // Bob's own cursor is drawn there too, and may be somewhere else.
+      ...between(was?.bob, now?.bob),
+    ];
   }
   async observe(frame, share = false, size) {
     if (!frame) {
@@ -407,6 +419,17 @@ class Guard {
         stale();
     }
     await check();
+    if (click && step.x != null && this.pointAt) {
+      // At the middle of the control when it's known: that's the spot the app is asked about, and his arrow leaves it free.
+      const seen = await this.pointAt(item ?? step);
+      signal.throwIfAborted();
+      await check();
+      // His cursor stands on it now. How it looks with that on it, for a tick that appears under it (ticked).
+      if (seen) {
+        this.hover = { frame: await this.read(), at: this.pointer() };
+        signal.throwIfAborted();
+      }
+    }
     if (!item) return { frame, at };
     if (centerButton(step, item)) {
       // Native activation can await a slow app. Preserve takeover while it runs.
@@ -456,6 +479,7 @@ class Guard {
     const { hover } = this;
     return (
       !!hover &&
+      !this.flourish?.() &&
       !!this.sameSpot &&
       !this.pointers(hover.at).length &&
       !this.sameSpot(hover.frame, frame, step)
@@ -498,6 +522,13 @@ class Guard {
     let same = unchanged(frame);
     for (let waited = 0; same && waited <= patience; waited += 120) {
       await this.delay(120);
+      frame = await next();
+      same = unchanged(frame);
+    }
+    // The ring of his own click hid whether a tick appeared under it.
+    const ringing = same ? this.flourish?.() : 0;
+    if (ringing) {
+      await this.delay(ringing);
       frame = await next();
       same = unchanged(frame);
     }

@@ -351,6 +351,18 @@ const pages = {
           prefs.duo,
           attempt((on) => set("duo", on)),
         ),
+      prefs.provider === "bob" &&
+        prefs.duo &&
+        toggles(
+          tr("Bob’s cursor"),
+          tr(
+            prefs.bobCursor
+              ? "A blue arrow shows where Bob goes and clicks."
+              : "Off: Bob works without showing where he is.",
+          ),
+          prefs.bobCursor,
+          attempt((on) => set("bobCursor", on)),
+        ),
       // Bob on the Mac (Jon, 12/17: "make number 2 a setting"): when Bob takes his turn. Applies from the next
       // conversation.
       prefs.voice &&
