@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
+  ownKeys,
   pointerMode,
   movedDuringAction,
   watchMovement,
@@ -292,4 +293,43 @@ test("Windows retries transient stick drift once and requires an exact final cur
     else assert.throws(click, /off target/);
     assert.deepEqual(moves, Array(attempts).fill(point(-1000, 600)));
   }
+});
+
+test("on a Mac the keys Bob presses himself aren't somebody taking over; one more than his is", () => {
+  let now = 1000;
+  let last = -1e9;
+  let count = 0xffffffff - 3;
+  const keys = ownKeys(
+    () => (now - last) / 1000,
+    () => count,
+    () => now,
+  );
+  const pressed = () => {
+    count = (count + 1) >>> 0;
+    last = now;
+  };
+  assert.equal(keys.typing(), false);
+  pressed();
+  assert.equal(keys.typing(), true, "nobody else is typing: that's him");
+  now += 500;
+  // A long text: pieces of 60 characters, five presses each, a look 12 ms after each piece. The count passes 2^32.
+  for (let piece = 0; piece < 6; piece++) {
+    for (let i = 0; i < 5; i++) {
+      keys.press();
+      pressed();
+    }
+    now += 12;
+    assert.equal(keys.typing(), false, `piece ${piece + 1}`);
+  }
+  pressed();
+  assert.equal(keys.typing(), true, "his key in the middle of it");
+  now += 500;
+  assert.equal(keys.typing(), false);
+  pressed();
+  assert.equal(keys.typing(), true);
+  // A Mac that doesn't count them: nothing to mistake either.
+  now += 500;
+  keys.press();
+  now += 12;
+  assert.equal(keys.typing(), false);
 });

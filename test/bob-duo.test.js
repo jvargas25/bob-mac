@@ -393,6 +393,35 @@ test("a changed screen or his own hand on the mouse: Bob looks again and goes on
   bot.close();
 });
 
+test("stopped partway through a text: he goes on from the words that are in, and the log says why", async () => {
+  const { bot, out, event, say, hand } = setup(
+    [{ calls: [["desktop", click()]] }, { text: "It's all in." }],
+    { stillFor: 20 },
+  );
+  bot.act = async () => {
+    throw Object.assign(Error("Paused · You took control"), {
+      his: "a key was pressed",
+      wrote: "The test is going well.",
+    });
+  };
+  event("session.started");
+  say("Type this for me");
+  hand();
+  await until(() => out.done.length);
+  assert.match(
+    out.steps[1].input[0].output,
+    /this much is in: “The test is going well\.”\. Type only what comes after it/,
+  );
+  assert.ok(
+    out.logs.some((l) =>
+      /stopped, a key was pressed, 23 characters in/.test(l),
+    ),
+    out.logs.join("\n"),
+  );
+  assert.ok(!out.logs.join().includes("test is going"), "never the words");
+  bot.close();
+});
+
 test("he keeps using the mouse: Bob waits, then stops the job, not the talk", async () => {
   const { bot, out, event, say, hand } = setup(
     [{ calls: [["desktop", click()]] }, { text: "Going on." }],

@@ -1,6 +1,7 @@
 // Bind once. No shell or helper process on the input path.
 const ffi = require("koffi");
 const {
+  ownKeys,
   windowsTyping,
   waitForApprovalRelease,
   waitForEnterRelease,
@@ -72,12 +73,27 @@ function quartz() {
   const idle = lib.func(
     "double CGEventSourceSecondsSinceLastEventType(int, uint32_t)",
   );
+  // Without the count, his keys go unnoticed only while Bob is typing.
+  let presses = () => 0;
+  try {
+    presses = lib.func(
+      "uint32_t CGEventSourceCounterForEventType(int, uint32_t)",
+    );
+  } catch {
+    // Not on this Mac.
+  }
+  const mine = ownKeys(
+    () => idle(1, 10),
+    () => presses(1, 10),
+  );
   const emit = (e) => {
     post(0, e);
     release(e);
   };
   return {
-    typing: () => idle(1, 10) < 0.032,
+    typing: mine.typing,
+    // Did somebody press a mouse button in the last ms? Bob doesn't while he types.
+    clicked: (ms) => Math.min(idle(1, 1), idle(1, 3)) * 1000 < ms - 5,
     move: (p) => emit(mouse(null, 5, p, 0)),
     click(p, button, count, mask = 0) {
       const right = button === "right";
@@ -93,6 +109,7 @@ function quartz() {
     key(code, down, mask) {
       const e = keyboard(null, code, down);
       flags(e, mask);
+      if (down) mine.press();
       emit(e);
     },
     type(value) {
@@ -101,6 +118,7 @@ function quartz() {
           const e = keyboard(null, 0, down);
           flags(e, 0);
           unicode(e, chunk.length, Buffer.from(chunk, "utf16le"));
+          if (down) mine.press();
           emit(e);
         }
       }

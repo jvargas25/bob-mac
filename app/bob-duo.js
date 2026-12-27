@@ -1150,10 +1150,19 @@ class BobDuo {
           : 0;
     } catch (error) {
       if (task.controller.signal.aborted) return;
+      const wrote = error.wrote
+        ? ` Of the text you were typing, this much is in: “${error.wrote.length > 160 ? "…" : ""}${error.wrote.slice(-160)}”. Type only what comes after it.`
+        : "";
       if (HANDS_ON.test(error.message)) {
+        this.log(
+          `did ${kindsOf(steps)}: stopped, ${error.his || "he took over"}${wrote ? `, ${error.wrote.length} characters in` : ""}`,
+        );
         this.handsOn = this.now();
         if (!(await this.stillness(task.controller.signal))) throw error;
-        if (this.yielded(task, call)) return;
+        if (this.yielded(task, call)) {
+          call.output += wrote;
+          return;
+        }
         throw error;
       }
       if (UNASKED.test(error.message)) {
@@ -1173,6 +1182,7 @@ class BobDuo {
         : STUCK.test(error.message)
           ? "You just did exactly that and nothing visible changed, so it wasn't done again. Look for what happened elsewhere, or try another way: another control, the keyboard, or scrolling to it."
           : `That step didn't work: ${error.message.replace(/^[^·]*· /, "")} The rest weren't done. Look again and try another way.`;
+      call.output += wrote;
     }
   }
 
@@ -1269,7 +1279,8 @@ class BobDuo {
   // ---------- his hands and Bob's ----------
 
   // From the watch on the pointer while Bob thinks (app/main.js arm).
-  nudged() {
+  nudged(why = "") {
+    if (this.now() - this.handsOn > 2000) this.log(`waited: ${why}`);
     this.handsOn = this.now();
   }
   // True once he has left the mouse alone for a moment; false if he keeps using it.

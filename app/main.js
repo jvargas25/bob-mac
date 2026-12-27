@@ -1348,10 +1348,11 @@ function arm() {
       }
       if (id !== monitor) return;
       if (bar.isDestroyed()) return disarm();
-      if (moved(current) || driver.typing() || bar.isFocused()) {
+      const pointer = moved(current);
+      if (pointer || driver.typing() || bar.isFocused()) {
         // The quick engine yields to him and goes on afterwards. The bar in front means he has something to say.
         if (live?.nudged && !bar.isFocused()) {
-          live.nudged();
+          live.nudged(pointer ? "the pointer moved" : "a key was pressed");
           moved = watchMovement(config.pointerMode);
           return;
         }
@@ -1570,12 +1571,14 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
     const current = await cursor();
     if (reviewed) last = current;
     if (token !== epoch) throw Error("Cancelled");
-    if (
-      movedDuringAction(mode, last, current) ||
-      bar.isFocused() ||
-      driver.typing()
-    )
-      throw Error("Paused · You took control");
+    const his = movedDuringAction(mode, last, current)
+      ? "the pointer moved"
+      : bar.isFocused()
+        ? "the bar was in front"
+        : driver.typing()
+          ? "a key was pressed"
+          : "";
+    if (his) throw Object.assign(Error("Paused · You took control"), { his });
     return current;
   };
   // The controls there were when the last step was chosen, and the one it pressed (app/ahead.js).
@@ -1700,7 +1703,7 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
     // select a window, but approval must never transfer to another one.
     const target =
       a === "type" || a === "press" ? await keyboardTarget(signal) : null;
-    const checkKeys = async () => {
+    const checkKeys = async (typing = false) => {
       if (
         target &&
         process.platform !== "win32" &&
@@ -1708,7 +1711,13 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
       )
         throw Error(tr("Paused · The target changed. Ask again."));
       // A focus lookup can itself await a helper. Check takeover again.
-      await check();
+      // Partway through a text a nudge of the mouse changes nothing about where the words go. A click does: that's him, here
+      // or by the target above.
+      await check(typing !== false && careful);
+      if (typing !== false && driver.clicked?.(performance.now() - typing))
+        throw Object.assign(Error("Paused · You took control"), {
+          his: "he clicked",
+        });
       if (process.platform === "win32" && driver.active() !== target)
         throw Error(tr("Paused · The target changed. Ask again."));
     };
@@ -1934,12 +1943,21 @@ async function execute(steps, localOnly, resolveStep, careful = false) {
         target,
       );
     else if (a === "type") {
-      for (const chunk of linux && !driver.gnome
-        ? [s.text]
-        : s.text.match(/.{1,60}/gsu)) {
-        await checkKeys();
-        await driver.type(chunk, signal);
-        await delay(12);
+      let wrote = "";
+      const from = performance.now();
+      try {
+        for (const chunk of linux && !driver.gnome
+          ? [s.text]
+          : s.text.match(/.{1,60}/gsu)) {
+          await checkKeys(from);
+          await driver.type(chunk, signal);
+          wrote += chunk;
+          await delay(12);
+        }
+      } catch (error) {
+        // Whoever goes on with it types only the rest.
+        if (wrote) error.wrote = wrote;
+        throw error;
       }
     }
     // The screen's answer comes from here on.

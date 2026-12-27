@@ -152,6 +152,13 @@ finishing and sending it. Also, I don't like the permission dialogues. I don't w
 - **Dictation.** When his words go on a page (`DICTATES`), Bob waits for a 0.8 s gap instead of 0.12, types each piece at the
   end of what's there, and sends when he says so. Opensky's own "type ..." command is off here: it typed "a message for me".
   An instant command that didn't take goes to the hands instead of ending in "You couldn't finish".
+- **His own keys** (12/27, 12:58 AM: "his typing got interrupted", with all of the above installed). On a Mac text goes in 60
+  characters at a time, with a look 12 ms after each piece whether somebody pressed a key, and the last key was Bob's: every
+  text longer than that stopped itself. `ownKeys` in `app/input-guard.js` compares the system's count of key presses with
+  Bob's own, so only one more than his is Jon. A nudge of the mouse doesn't stop words going in either (a click does, so
+  they can't land somewhere else), and if he is stopped, he goes on from the words that are in. The log says why: `duo did type: stopped, a key was
+  pressed, 60 characters in`. The practice desktop types a text in one go and never saw this: to test typing, make it type in
+  pieces and see its own keys.
 - **A page that moves by itself** (a film, an answer being written in a chat) is noticed while he thinks (`moves` in
   `app/calm.js`), so its changing doesn't stop his keys.
 - **What he opened or made** goes along with every job, so "close the tabs you made" means those and no others. That list,
