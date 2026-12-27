@@ -21,7 +21,8 @@ function sayWhetherHere(link, state, { every = 60_000 } = {}) {
   let away = false;
   const tell = () => {
     const now = state();
-    const gone = now.locked || now.idle > 2 * AT_IT;
+    // A long talk without touching anything is still being here.
+    const gone = now.locked || (now.idle > 2 * AT_IT && !now.talking);
     if (gone && away) return;
     away = gone;
     link.presence({
@@ -33,7 +34,8 @@ function sayWhetherHere(link, state, { every = 60_000 } = {}) {
   tell();
   const timer = setInterval(tell, every);
   timer.unref?.();
-  return () => clearInterval(timer);
+  // now(): when a conversation ends, the dashboard hears it at once. Until then, what his phone overhears may be Bob, out loud.
+  return Object.assign(() => clearInterval(timer), { now: tell });
 }
 
 module.exports = { whyNot, sayWhetherHere };

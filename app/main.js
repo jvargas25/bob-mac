@@ -1237,6 +1237,7 @@ function listenForHandoffs() {
       stop();
       quiet();
     },
+    tell: () => quiet.now(),
   };
 }
 const atThisMac = () => ({
@@ -1355,7 +1356,8 @@ function cancel() {
 }
 // why: for the log, when it ends a conversation. Never the message itself.
 function stop(message = "", why = message ? "trouble" : "asked") {
-  if (voice && provider() === "bob") bobLog(`conversation ended: ${why}`);
+  const talked = voice && provider() === "bob";
+  if (talked) bobLog(`conversation ended: ${why}`);
   numbers.clear();
   shortcuts.reset();
   clearTimeout(idleTimer);
@@ -1368,6 +1370,7 @@ function stop(message = "", why = message ? "trouble" : "asked") {
   // Release the OCR pool with the session; a new one is built on demand.
   closeLabelWorker();
   voice = busy = false;
+  if (talked) handoffs?.tell();
   visibility?.restore();
   presence?.setToolTip("Opensky");
   globalShortcut.unregister("Escape");

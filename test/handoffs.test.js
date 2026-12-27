@@ -14,6 +14,18 @@ test("his own hand-over opens unless the Mac is locked or voice is off; an agent
   assert.match(whyNot({ ...here, agent: true, locked: true }), /locked/);
 });
 
+test("a long talk without touching the Mac is still being there", async () => {
+  const sent = [];
+  const stop = sayWhetherHere(
+    { presence: (s) => sent.push(s) },
+    () => ({ locked: false, idle: 1500, talking: true }),
+    { every: 5 },
+  );
+  await new Promise((r) => setTimeout(r, 40));
+  stop();
+  assert.ok(sent.length > 2);
+});
+
 test("it says whether he's at the Mac, once more when he leaves, and then nothing until he's back", async () => {
   const sent = [];
   let now = { locked: false, idle: 4.4, talking: false };
@@ -29,6 +41,10 @@ test("it says whether he's at the Mac, once more when he leaves, and then nothin
   await new Promise((r) => setTimeout(r, 40));
   stop();
   assert.deepEqual(sent.at(-1), { idle_s: 0, locked: false, talking: true });
+  // The talk is over: said at once, not at the next minute.
+  now = { locked: false, idle: 1, talking: false };
+  stop.now();
+  assert.deepEqual(sent.at(-1), { idle_s: 1, locked: false, talking: false });
   const n = sent.length;
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(sent.length, n);
