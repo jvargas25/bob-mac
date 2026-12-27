@@ -143,8 +143,10 @@ finishing and sending it. Also, I don't like the permission dialogues. I don't w
 - **Nothing asks him.** With Bob as the AI, "Ask before" is Never (`askMode` in `app/options.js`), whatever was set before,
   also for numbers, saved routines and file moves; choosing something else in Preferences brings questions back. In their
   place, before a step that sends, pays, deletes, runs or agrees, the app asks the dashboard whether his own words led to it
-  (`vouch` in `app/bob-duo.js`; his words only, never the page's). Under 0.2 it isn't done, and Bob says what's ready. No
-  answer, twice: only when his newest words plainly say it ("send it"). The log: `duo asked? send 210 ms, 0.96`.
+  (`vouch` in `app/bob-duo.js`; his words only, never the page's). Under 0.5 it isn't done, and Bob says what's ready; from
+  0.2 it is when his newest words plainly say it too ("install the update" scores 0.22). No answer, twice: only those words
+  count. Words that ask to wait ("let me read it first", "before you send it", "don't submit it", "draft a …", "not yet":
+  `HOLD`) hold it whatever the score, until he says to do it. The log: `duo asked? send 210 ms, 0.96`.
 - **He speaks when there's something to say.** What a job ended on with `finish` shows in the bar and isn't spoken; Bob's
   voice only gets a quiet note. Answers, trouble and questions are still said.
 - **Dictation.** When his words go on a page (`DICTATES`), Bob waits for a 0.8 s gap instead of 0.12, types each piece at the

@@ -10,6 +10,7 @@ const {
   duoDesktop,
   pictureSize,
   scaled,
+  held,
 } = require("../app/bob-duo");
 const { LocalCommands } = require("../app/commands");
 
@@ -1202,6 +1203,49 @@ test("nothing asks him, but what sends or pays has to come from his own words", 
   bot.task = { controller: new AbortController(), said: "Read me the news" };
   const banner = { step: { action: "click" }, item: { name: "Accept all" } };
   assert.equal(await bot.vouch({ ...banner, kind: "agree" }), true);
+  bot.task = null;
+  bot.close();
+});
+
+test("words that ask to wait hold a send, a payment or a delete, until he says to do it", async () => {
+  const yes = [
+    ["send", "Reply to Megan, but let me read it first."],
+    ["send", "Reply to Megan and show me before you send it."],
+    ["send", "Fill this in. Don't submit it yet."],
+    ["send", "Answer her without sending it"],
+    ["send", "Draft a reply to Megan"],
+    ["send", "Write it, and don't send it until I've seen it."],
+    ["pay", "Put the mug in the cart but let me check the total first"],
+    ["pay", "Don't order anything."],
+    ["send", "Not yet."],
+  ];
+  const no = [
+    ["send", "Reply to Megan, but let me read it first.", "Okay, send it."],
+    ["send", "Draft a reply to Megan and send it."],
+    ["send", "Read me her email first, then reply that Friday works."],
+    ["send", "Reply that I'll check with Sam before I book it"],
+    ["send", "Send it, but don’t close it."],
+    ["delete", "Close the tabs you made, but don't close my Gmail."],
+    ["pay", "First check the price, then book it."],
+    ["agree", "Install the update."],
+  ];
+  for (const [kind, ...said] of yes) assert.ok(held(said, kind), said[0]);
+  for (const [kind, ...said] of no) assert.ok(!held(said, kind), said[0]);
+  // However sure the check is; and between unsure and sure, only with his plain words.
+  const { bot } = setup();
+  const asked = async (said, kind, value) => {
+    bot.lines = [{ who: "him", text: said, seen: 0 }];
+    bot.task = { controller: new AbortController(), said };
+    bot.link.pick = async () => ({ asked: value, ms: 1 });
+    return bot.vouch({ step: { action: "click" }, kind });
+  };
+  assert.equal(
+    await asked("Reply to Megan, but let me read it first.", "send", 0.95),
+    false,
+  );
+  assert.equal(await asked("Install the update.", "agree", 0.22), true);
+  assert.equal(await asked("Find my flight.", "agree", 0.3), false);
+  assert.equal(await asked("Find my flight.", "agree", 0.6), true);
   bot.task = null;
   bot.close();
 });

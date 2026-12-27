@@ -251,7 +251,8 @@ const SURE = 0.8;
 const DONE = 0.6;
 // Less than this, and nothing he said leads to sending, paying or deleting: it isn't done.
 // On 18 cases with the real model (12/27): what he'd asked for 0.22 to 0.98, what he hadn't 0 to 0.11.
-const ASKED = 0.2;
+// Under the lower one, never. Between the two, only when his newest words plainly say it too ("Install the update" is 0.22).
+const ASKED = [0.2, 0.5];
 const COOKIES = /cookie|^(?:accept|reject|decline|allow|deny) all$/i;
 const PLAINLY = {
   send: /\b(?:send|submit|post|publish|share|reply|tweet)\b/i,
@@ -262,6 +263,33 @@ const PLAINLY = {
   agree: /\b(?:agree|accept|allow|approve|install|sign|reject|update)\b/i,
 };
 const NOT = /\b(?:don['’]?t|do not|not|never|without|before|until|draft)\b/i;
+// "Reply to Megan, but let me read it first", "show me before you send it", "don't submit it", "not yet": it waits for his
+// word, however sure the check is that he wants it in the end.
+const WAIT = [
+  String.raw`\b(?:read|see|check|review|look|hear|approve|show me)\b(?:\W+\w+){0,5}?\W+first\b`,
+  String.raw`\b(?:before|until|till)\W+(?:(?:you|it|that|this)\b(?:\W+\w+){1,3}|i(?:['’]ve| have)?\W+(?:say|said|ok|okay|tell|told|read|see|seen|check|checked|look|looked)\b)`,
+  String.raw`\bnot yet\b`,
+  String.raw`\bdraft\W+(?:it|a|an|me|him|her|them|this|that)\b(?:\W+\w+){0,3}`,
+  String.raw`\b(?:as|just|only) a draft\b`,
+].join("|");
+const HOLD = Object.fromEntries(
+  Object.entries(PLAINLY).map(([kind, plain]) => [
+    kind,
+    new RegExp(
+      `${WAIT}|\\b(?:don['’]?t|do not|never|without)\\W+(?:\\w+\\W+)?(?:${plain.source.replace(/\\b$/, "")})(?:t?ing)?(?:\\W+(?:it|that|this|them|anything|yet)\\b|\\W*(?:$|[.,!?;\\n]))`,
+      "gi",
+    ),
+  ]),
+);
+// Did he say to wait with it, and not since then to do it?
+const held = (said, kind) => {
+  if (!HOLD[kind]) return false;
+  const words = said.slice(-3).join("\n");
+  const hold = [...words.matchAll(HOLD[kind])].at(-1);
+  return (
+    !!hold && !PLAINLY[kind].test(words.slice(hold.index + hold[0].length))
+  );
+};
 const UNASKED = /didn’t ask for that/;
 // How long the last click of a job gets to show (ms): it saves or sends something.
 const LAST = 1200;
@@ -1182,6 +1210,12 @@ class BobDuo {
       ...this.lines.filter((l) => l.who === "him").map((l) => l.text.trim()),
     ].slice(-20);
     if (task.said && !said.at(-1)?.includes(task.said)) said.push(task.said);
+    if (held(said, kind)) {
+      this.log(`asked? ${kind}: he said to wait with it`);
+      return false;
+    }
+    const plain =
+      !!PLAINLY[kind]?.test(said.at(-1) || "") && !NOT.test(said.at(-1));
     const ask = () =>
       this.link
         .pick(
@@ -1199,15 +1233,13 @@ class BobDuo {
     if (r?.asked == null) r = await ask();
     if (r?.asked == null) {
       // Nobody to ask: only what his newest words plainly say.
-      const plain =
-        PLAINLY[kind]?.test(said.at(-1) || "") && !NOT.test(said.at(-1));
       this.log(
         `asked? ${kind}: no answer, ${plain ? "he said so" : "not done"}`,
       );
-      return !!plain;
+      return plain;
     }
     this.log(`asked? ${kind} ${r.ms} ms, ${Number(r.asked).toFixed(2)}`);
-    if (r.asked < ASKED) return false;
+    if (r.asked < ASKED[plain ? 0 : 1]) return false;
     task.vouched = [...(task.vouched || []), kind];
     return true;
   }
@@ -1452,4 +1484,5 @@ module.exports = {
   STOP,
   ONLY_STOP,
   BYE,
+  held,
 };
