@@ -48,6 +48,7 @@ const { BobAstra } = require("./bob-astra");
 const { BobDuo } = require("./bob-duo");
 const { Hands, pickAstra } = require("./astra");
 const { pair: pairDashboard, BobLink } = require("./bob");
+const { whyNot, sayWhetherHere } = require("./handoffs");
 const { BobUpdates, readBuild } = require("./bob-update");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -1173,26 +1174,43 @@ function listenForHandoffs() {
   const link = new BobLink({ url: config.bobUrl, token });
   const stop = link.events(() => {}, {
     on: {
-      "face.handoff": ({ id }) =>
-        takeHandoff(link, id).catch((error) =>
-          link.log(`handoff: ${error.message}`),
-        ),
+      "face.handoff": ({ id, agent }) =>
+        takeHandoff(link, id, agent === true).catch((error) => {
+          link.log(`handoff: ${error.message}`);
+          if (agent === true)
+            link.jobDone(id, false, `Not started: ${error.message}.`);
+        }),
     },
   });
-  handoffs = { line, stop };
+  // His agents hand jobs only to a device he's at.
+  const quiet = sayWhetherHere(link, atThisMac);
+  handoffs = {
+    line,
+    stop() {
+      stop();
+      quiet();
+    },
+  };
 }
-async function takeHandoff(link, id) {
-  const locked = powerMonitor.getSystemIdleState?.(60) === "locked";
-  if (locked) return link.take(id, "his Mac is locked");
-  if (config.voice === false || setup?.trial)
-    return link.take(id, "voice is off in Bob on his Mac");
+const atThisMac = () => ({
+  locked: powerMonitor.getSystemIdleState?.(60) === "locked",
+  idle: Number(powerMonitor.getSystemIdleTime?.()) || 0,
+  talking: !!(voice || busy),
+});
+async function takeHandoff(link, id, agent = false) {
+  const not = whyNot({
+    ...atThisMac(),
+    agent,
+    voiceOff: config.voice === false || !!setup?.trial,
+  });
+  if (not) return link.take(id, not);
   const job = await link.take(id);
   link.log("handoff taken");
   if (!voice && !busy) listenNow();
   // The conversation opens in a moment; the job doesn't wait for the microphone.
   for (let i = 0; i < 100 && !live?.takeOver; i++) await delay(50);
   if (!live?.takeOver) throw Error("the conversation didn’t open");
-  live.takeOver(job);
+  live.takeOver({ ...job, id });
 }
 // The bar stays above other windows, so it would cover GNOME's dialog.
 async function share() {

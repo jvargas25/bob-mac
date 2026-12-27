@@ -203,11 +203,32 @@ context it needs, and then it finishes up. It could go both ways."
 - The job and its story go through the dashboard's memory only (ten minutes, taken once). The logs say `handoff taken`, never
   what it was.
 
+### A job from one of his agents
+
+Jon, 12/27: "any agent here should be able to hand off a task to any active node either mac or phone. and a node should be able
+to ask bob here anything and get context and instruction back."
+
+- An agent posts the job to the dashboard; it reaches this Mac on the same line (`face.handoff` with `agent`). `app/handoffs.js`
+  decides: not when it's locked, voice is off, he's talking with Bob already, or nobody touched the Mac for five minutes. For
+  that, the app tells the dashboard every minute how long the keyboard and mouse have rested (`POST /api/face/presence`), and
+  nothing of what he does; once he's away, nothing.
+- Bob says first who it's from and what it is, then starts. The bar says it too: "Health admin · Looking…".
+- **Nothing in the job is his word.** What the agent wrote is marked in the talk, in what's remembered and in what the next
+  conversation is told, so `vouch` never counts it. What sends, pays or deletes waits for his own yes.
+- **His yes to what Bob asked** counts for exactly that (`saidYes`): "Would you like me to submit it?", "Yes, submit it", within
+  three minutes. The silent check hears only his words; that sentence alone got 0.04 there, since nothing said what "it" was.
+- What came of it goes back to the agent (`jobDone`): done, not done and why, or that it waits for his word, and then what came
+  of that. What he asks after that isn't theirs.
+- **`ask_bob`**: the hands ask the Bob at the dashboard for what they need and can't see, up to 75 s, or until Jon says something.
+  A later answer goes to them with the next step, or starts the job again, unless he said never mind. It's for them, not read out,
+  and never his OK. The logs say `asked home, answered after 3024 ms`.
+
 ## Files
 
 - `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
   Mac" with the code), the session (`POST /api/face/secret`), Bob's tools (`POST /api/face/tool`), and the
   answer stream (`/api/face/events`).
+- `app/handoffs.js`: whether a job from the phone or an agent opens here, and whether he's at this Mac.
 - `app/bob-live.js`: `BobLive`, Opensky's live loop (`app/realtime.js`) with the dashboard's session, Bob's
   tools, his voice and his answers.
 - `app/realtime.js`: three small hooks for that (`sessionConfig`, `handles`, `next`); Opensky's own behavior is

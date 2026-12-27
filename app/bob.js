@@ -135,6 +135,27 @@ class BobLink {
       refuse ? { refuse } : {},
     );
   }
+  // An agent's job this Mac took: how it went.
+  jobDone(id, ok, text) {
+    return this.call(
+      "POST",
+      `/api/face/handoff/${encodeURIComponent(id)}/done`,
+      { ok, text: String(text).slice(0, 4000) },
+    ).catch(() => {});
+  }
+  // The hands ask the Bob at the dashboard. The answer comes on the event line, with call_id.
+  askHome(question, doing, callId, signal) {
+    return this.call(
+      "POST",
+      "/api/face/ask",
+      { question, doing, call_id: callId },
+      signal,
+    );
+  }
+  // Whether he's at this Mac: how long the keyboard and mouse have rested, and nothing of what he does.
+  presence(state) {
+    return this.call("POST", "/api/face/presence", state).catch(() => {});
+  }
   // One step of the hands. Its lines (text, call, then done or error) go to onLine as they come.
   async hands(previous, input, signal, onLine, effort) {
     const res = await this.fetch(this.base + "/api/face/hands", {
