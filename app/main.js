@@ -54,6 +54,7 @@ const { OwnEscape } = require("./own-escape");
 const { rested, borrow, near } = require("./beside");
 const { whatsOpen, whoseAt, openNow, tryOnce } = require("./open-windows");
 const { bringForward } = require("./forward");
+const { LastEnd } = require("./last-end");
 const { BobUpdates, readBuild } = require("./bob-update");
 const { Gemini } = require("./gemini");
 const LocalVision = require("./local-vision");
@@ -1386,6 +1387,7 @@ function listeningTip() {
 // it's still where Bob left it.
 let home = null;
 let borrowed = null;
+let lastEnd = null;
 function leaveScreen(his = false) {
   const [from, to] = [borrowed, home];
   home = borrowed = null;
@@ -3010,6 +3012,10 @@ else
     hotkey = new Hotkey(globalShortcut, toggle);
     handoffsReady = true;
     listenForHandoffs();
+    if (bobBuild) {
+      lastEnd = new LastEnd(path.join(app.getPath("userData"), "running.json"));
+      bobLog(lastEnd.started());
+    }
     powerMonitor.on?.("resume", () => {
       // The old line may have died while the Mac slept.
       handoffs?.stop();
@@ -3081,6 +3087,7 @@ else
     });
   });
 app.on("will-quit", () => {
+  lastEnd?.closed();
   bobUpdates?.quitting();
   astraHands?.close();
   cleanup();

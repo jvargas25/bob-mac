@@ -283,6 +283,11 @@ click went by place (12/27). Now every "done" after a click gets the quick look 
 the hands are told when an app came to the front. On a Mac, Bob also brings the app there before he clicks in it with the pointer
 (`app/forward.js`; "brought an app forward first" in the log).
 
+### Closed, or gone down
+
+At every start the log says how it ended the last time (`app/last-end.js`): `started; closed 40 min ago`, or `started; went down last
+time, begun 12 min ago: EXC_BAD_ACCESS SIGSEGV in …`, with the first functions of macOS's own report and nothing else from it.
+
 ### Bob's cursor
 
 A blue arrow glides to each place Bob clicks or scrolls, and a ring shows the click (`app/bob-cursor.js`; Preferences → Voice →
