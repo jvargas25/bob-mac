@@ -427,8 +427,8 @@ class Subscription {
         result = await this.act(validate(steps));
       } catch (e) {
         if (this.current !== active) return;
-        // Bob, 12/17 (Jon: "It keeps pausing and saying the target changed"): the window moved under a step, so
-        // nothing ran. The model gets a fresh screen and decides again, twice in a turn at most; never a replay.
+        // Bob, 12/17: the window moved under a step, so nothing ran. The model gets a fresh screen and decides again, twice
+        // in a turn at most; never a replay.
         if (!RELOOK.test(String(e?.message)) || (active.relooks || 0) >= 2)
           throw e;
         active.relooks = (active.relooks || 0) + 1;
@@ -537,8 +537,8 @@ class Subscription {
       this.error(message);
     }
   }
-  // A turn that couldn't finish (a pause, a refused step): with a paused handler, only that turn ends and the
-  // thread stays, so a follow-up ("no, the image") has the conversation (Jon, 12/17: "I couldn't follow up").
+  // A turn that couldn't finish (a pause, a refused step): with a paused handler, only that turn ends and the thread stays,
+  // so a follow-up ("no, the image") has the conversation.
   stumble(message) {
     if (!this.paused || this.closed) return this.fail(message);
     const active = this.current;

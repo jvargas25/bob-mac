@@ -40,7 +40,7 @@ test("pairing shows the code, opens the approval page, and returns this Mac's to
       });
     return ++polls < 3
       ? json(200, { pending: true })
-      : json(200, { token: "tok-mac", user: "Jon" });
+      : json(200, { token: "tok-mac", user: "Alex" });
   };
   const shown = [],
     opened = [];
@@ -51,7 +51,7 @@ test("pairing shows the code, opens the approval page, and returns this Mac's to
     open: (u) => opened.push(u),
     wait: 1,
   });
-  assert.deepEqual(r, { token: "tok-mac", user: "Jon" });
+  assert.deepEqual(r, { token: "tok-mac", user: "Alex" });
   assert.deepEqual(shown, ["ABCD-EFGH"]);
   assert.deepEqual(opened, [
     "https://dash.example.com/add-device?code=ABCD-EFGH",
@@ -120,7 +120,7 @@ test("the answer stream hands each face.answer over and skips the rest", async (
       const enc = new TextEncoder();
       c.enqueue(
         enc.encode(
-          'event: hello\ndata: {"user":"Jon"}\n\nevent: face.answer\ndata: {"id":"a1","call_id":"c1","te',
+          'event: hello\ndata: {"user":"Alex"}\n\nevent: face.answer\ndata: {"id":"a1","call_id":"c1","te',
         ),
       );
       c.enqueue(
@@ -321,21 +321,21 @@ test("Bob keeps the dashboard's session and only sets how turns work: out loud, 
 
 test("Bob's notes come from the dashboard, then he answers without a new screenshot", async () => {
   const { client, ws, out } = setup({
-    search_notes: () => ({ output: '[{"path":"People/Megan.md"}]' }),
+    search_notes: () => ({ output: '[{"path":"People/Robin.md"}]' }),
   });
   ws.open();
-  await client.ask("What's Megan's birthday?");
+  await client.ask("What's Robin's birthday?");
   ws.sent.length = 0;
   await turn(client, "r1", [
-    call("search_notes", { query: "Megan birthday" }, "c1"),
+    call("search_notes", { query: "Robin birthday" }, "c1"),
   ]);
   assert.deepEqual(out.toolCalls, [
-    ["search_notes", { query: "Megan birthday" }, "c1"],
+    ["search_notes", { query: "Robin birthday" }, "c1"],
   ]);
   const output = ws.sent.find((m) => m.item?.type === "function_call_output");
   assert.deepEqual(
     [output.item.call_id, output.item.output],
-    ["c1", '[{"path":"People/Megan.md"}]'],
+    ["c1", '[{"path":"People/Robin.md"}]'],
   );
   assert.deepEqual(
     types(ws),
@@ -366,7 +366,7 @@ test("the screen tool runs here, then Bob looks again", async () => {
   );
 });
 
-test("Bob's voice plays, his words show, and he stops the moment Jon talks", async () => {
+test("Bob's voice plays, his words show, and he stops the moment he is talked to", async () => {
   const { client, ws, out } = setup();
   ws.open();
   await client.ask("Hi");
@@ -376,11 +376,11 @@ test("Bob's voice plays, his words show, and he stops the moment Jon talks", asy
     [{ type: "message", role: "assistant" }],
     [
       { type: "response.output_audio.delta", delta: "AAAA" },
-      { type: "response.output_audio_transcript.delta", delta: "Hey Jon." },
+      { type: "response.output_audio_transcript.delta", delta: "Hey Alex." },
     ],
   );
   assert.deepEqual(out.spoken, ["AAAA"]);
-  assert.deepEqual(out.done, ["Hey Jon."]);
+  assert.deepEqual(out.done, ["Hey Alex."]);
   await client.receive({ type: "input_audio_buffer.speech_started" });
   assert.equal(out.hushed, 1);
 });
@@ -834,7 +834,7 @@ test("Astra's trouble becomes words for Bob, not a stop", async () => {
   assert.deepEqual(out.errors, []);
 });
 
-test("Jon talking stops Astra's task, and its late reply is dropped", async () => {
+test("talking stops Astra's task, and its late reply is dropped", async () => {
   let signal;
   const { client, ws } = setup(
     {},
@@ -864,7 +864,7 @@ test("Jon talking stops Astra's task, and its late reply is dropped", async () =
   client.close();
 });
 
-// ---------- the instant hands (Jon, 12/17: "The speed is just nothing like the demos") ----------
+// ---------- the instant hands ----------
 
 test("open_on_mac runs here at once, and Bob answers without a new screenshot", async () => {
   const ran = [];

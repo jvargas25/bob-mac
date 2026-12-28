@@ -1,6 +1,6 @@
-// Jon and Bob on one Mac at the same time (Jon, 12/27: "when I use Skydive, my own interactions never interfere"). Most of Bob's
-// clicks go to the button itself and never use the pointer. So where the pointer is matters only while Bob has borrowed it:
-// from putting it on a place to clicking there. Jon's typing and clicks still count, since keys go to whatever is in front.
+// Two at one Mac at the same time: him and Bob. Most of Bob's clicks go to the button itself and never use the pointer. So where
+// the pointer is matters only while Bob has borrowed it: from putting it on a place to clicking there. His typing and
+// clicks still count, since keys go to whatever is in front.
 const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= 2;
 
 // Once his hand has left the mouse alone for a moment, or it's been long enough: where the pointer is then.

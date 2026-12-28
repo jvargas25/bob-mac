@@ -1,15 +1,14 @@
-// Bob's hands on the Mac (Jon, 12/17: "Do Astra first ... fast mode with astra"). Bob keeps talking on his voice
-// model; anything to do on the screen he hands to GPT-6.3 Astra through Opensky's ChatGPT connection (Jon's
-// ChatGPT plan, through Codex), on its fastest service tier. Astra works with the same hands as Opensky (the same
-// guard, the same questions before anything that matters) and says what it did; Bob tells Jon.
+// Bob's hands on the Mac. Bob keeps talking on his voice model; anything to do on the screen he hands to GPT-6.3 Astra
+// through Opensky's ChatGPT connection, on its fastest service tier. Astra works with the same hands as Opensky (the same
+// guard, the same questions before anything that matters) and says what it did; Bob tells him.
 const { Subscription } = require("./codex");
 const { codexModels } = require("./providers");
 
 // Fastest first: the tiers Opensky knows (codexModels keeps only these).
 const FAST = ["ultrafast", "priority"];
 const SIGN_IN = "Sign in with ChatGPT so Astra can work your screen.";
-// What Astra is told about who's asking (its own instructions are Opensky's, for working a screen).
-// 12/17 (Jon: "The speed is just nothing like the demos"): the quick way first, many steps per look.
+// What Astra is told about who's asking (its own instructions are Opensky's, for working a screen). 12/17: the quick way
+// first, many steps per look.
 const SPEED = [
   "Be fast. Use the keyboard wherever it's shorter than the mouse: the open action for apps and folders (files, downloads, chrome); in a browser primary+l then an address and Enter, a site's search URL instead of its search box, primary+t for a new tab, a click with hold primary to open a link in a new tab (several in one call), primary+w to close one. Put every step you can predict into one desktop call (up to 8, waits included) and look again only when you can't predict the screen. Don't check what you can already see.",
   "If a site shows a bot check or CAPTCHA, stop and say so: the user does those himself.",
@@ -60,7 +59,7 @@ class Hands {
       // Astra's model isn't the one Settings shows.
       selected: undefined,
       preferences: [NOTE, callbacks.preferences].filter(Boolean).join("\n"),
-      // What Astra is doing shows in the bar, marked as Astra's (Jon: "I can't tell if Astra 6.3 is working on it").
+      // What Astra is doing shows in the bar, marked as Astra's.
       status: (text) => callbacks.status?.("Astra · " + text),
     };
     this.now = callbacks.now || Date.now;

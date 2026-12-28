@@ -34,7 +34,7 @@ test("Bob's own Escape reaches the app and never his own stop shortcut", async (
   s.pass(30);
   assert.equal(s.on, false);
   assert.equal(s.escape.fresh, true);
-  // Then Jon's Escape stops him again.
+  // Then his Escape stops him again.
   s.pass(THROUGH);
   assert.equal(s.on, true);
   assert.equal(s.escape.fresh, false);

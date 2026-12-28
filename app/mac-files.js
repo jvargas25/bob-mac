@@ -1,7 +1,5 @@
-// Files, directly (Jon, 12/21: "I told it to download a PDF and then move it from Downloads to Documents, and it
-// completely failed and could not recover"). Clicking through Finder is slow and can't say whether it worked. This
-// does it with the file system: he's asked first, nothing is ever replaced or deleted, and the answer is what's really
-// there afterwards.
+// Files, directly. Clicking through Finder is slow and can't say whether it worked. This does it with the file system: he's
+// asked first, nothing is ever replaced or deleted, and the answer is what's really there afterwards.
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");

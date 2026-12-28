@@ -1,6 +1,4 @@
 // The whole text of the page in front, also what's far below, in one go: select all, copy, and his clipboard as it was.
-// (Jon, 12/27, after "search Amazon for socks, open the top five, scroll each to the reviews": Bob never reached the
-// reviews. A look shows a fifth of a page and costs a second; five pages down to their reviews are thirty looks.)
 const { randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
 const { save } = require("./paste");

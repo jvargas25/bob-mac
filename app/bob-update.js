@@ -1,11 +1,9 @@
-// Bob updates himself (Jon, 12/17: "can you auto deploy new changes without me having to rebuild the app myself
-// every time? and without having to grant permissions again and again?"). Bob.app knows the folder and branch it was
-// built from (Resources/bob-build.json, written by scripts/bob-app.sh). Every 30 minutes it fetches that branch. New
-// commits are pulled (fast-forward only, never over changes made in the folder), the new Bob.app is built in the
-// background by the same script and signed with the same certificate (so macOS keeps his permissions), and it goes
-// in the next time Bob is idle: Bob quits, the script puts the new app in place and opens it. Asked for in Preferences,
-// it goes in at once; and quitting Bob with one waiting puts it in place too (12/21, Jon: "the app won't update":
-// opening Bob to look for the update counted as using him, so it never went in).
+// Bob updates himself. Bob.app knows the folder and branch it was built from (Resources/bob-build.json, written by
+// scripts/bob-app.sh). Every 30 minutes it fetches that branch. New commits are pulled (fast-forward only, never over
+// changes made in the folder), the new Bob.app is built in the background by the same script and signed with the same
+// certificate (so macOS keeps his permissions), and it goes in the next time Bob is idle: Bob quits, the script puts the new
+// app in place and opens it. Asked for in Preferences, it goes in at once; and quitting Bob with one waiting puts it in
+// place too.
 const { execFile, spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");

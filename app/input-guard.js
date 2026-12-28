@@ -122,9 +122,8 @@ function waitForEnterRelease(held, options) {
   return waitForRelease(held, [13], options);
 }
 
-// On a Mac, "was a key pressed just now?" also answers yes to keys Bob pressed himself: he types in pieces of 60
-// characters and looks 12 ms after each. (Jon, 12/27: "his typing got interrupted", twice in one night, and only with
-// text longer than that.) So while Bob types, what counts is a key more than he pressed: count() is the system's own
+// On a Mac, "was a key pressed just now?" also answers yes to keys Bob pressed himself: he types in pieces of 60 characters
+// and looks 12 ms after each. So while Bob types, what counts is a key more than he pressed: count() is the system's own
 // count of key presses, idle() the seconds since the last one.
 const JUST = 0.032;
 const OWN = 150;

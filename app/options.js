@@ -34,7 +34,6 @@ const options = {
     typeof value === "string" && /^[a-z]{1,20}$/.test(value),
 };
 // The quick engine is Bob's: turning it on makes Bob the AI, and turning it off goes back to the one there was.
-// (12/21, Jon: "voice doesnt have the new option". His app was on ChatGPT, which hid it, with no way back to Bob.)
 function quickEngine(config, on) {
   const { duoBefore, ...rest } = config;
   if (on)
@@ -60,10 +59,8 @@ function useBob(config) {
     models: { ...config.models, bob: "bob" },
   };
 }
-// When to ask before a step. Bob doesn't (Jon, 12/27: "I don't like the permission dialogues. I don't want to have to
-// allow or deny anything. Completely unnecessary."), whatever was set before, until someone chooses otherwise in
-// Preferences from then on. The other AIs keep Opensky's own rule: people who set up an earlier version keep the
-// questions they chose then.
+// When to ask before a step. Bob doesn't, whatever was set before, until someone chooses otherwise in Preferences from then
+// on. The other AIs keep Opensky's own rule: people who set up an earlier version keep the questions they chose then.
 function askMode(config) {
   if (config.provider === "bob")
     return config.askChosen ? config.reviewMode || "never" : "never";

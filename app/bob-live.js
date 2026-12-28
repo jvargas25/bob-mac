@@ -1,7 +1,7 @@
-// Bob on the Mac: Opensky's live loop (app/realtime.js), with Bob in it. The session comes from Jon's dashboard
-// (Bob's persona, voice, notes and tools); Bob talks back out loud; the screen tool (desktop) runs here as in
-// Opensky, and Bob's other tools (his notes, the browser, the phone, handing work to the agents) run on the
-// dashboard. Work handed to the agents comes back later and Bob says it, between turns.
+// Bob on the Mac: Opensky's live loop (app/realtime.js), with Bob in it. The session comes from his dashboard (Bob's
+// persona, voice, notes and tools); Bob talks back out loud; the screen tool (desktop) runs here as in Opensky, and Bob's
+// other tools (his notes, the browser, the phone, handing work to the agents) run on the dashboard. Work handed to the
+// agents comes back later and Bob says it, between turns.
 const { EventEmitter } = require("node:events");
 const WebSocket = require("ws");
 const { setTimeout: wait } = require("node:timers/promises");
@@ -15,22 +15,22 @@ const { BobLink } = require("./bob");
 // How the screen tool works, for Bob's session (the dashboard adds it after Bob's own card).
 const DESKTOP_NOTE = `desktop runs here, on ${process.platform === "darwin" ? "macOS" : process.platform === "linux" ? "Linux" : "Windows"}, with the real pointer and keys. Use the latest screenshot, and ignore the app's own floating bar. Positions are 0 to 1000 on each axis, origin top left. Batch the steps you can predict, then look at the result. Shortcuts: primary+l, primary+c and so on (primary is Cmd or Ctrl), enter, tab, escape, arrows. open takes a listed app name; otherwise use the system search. Never enter passwords, run terminal commands, or change security settings. On a step that sends, buys, deletes, publishes, moves or agrees to something, set its effect: the app shows him and waits for his answer. Never say it's done without seeing it done.`;
 
-// How long the dashboard may take to make a session (it can take seconds while it reindexes Jon's notes).
+// How long the dashboard may take to make a session.
 const SESSION_WAIT = 30_000;
 // While it does, the microphone keeps going: the last 3 seconds of it are kept (50 pieces a second).
 const HELD_AUDIO = 150;
-// Instant commands (Jon, 12/17: "do number 3"): with Opensky's local Whisper in Bob.app, a short phrase that is
-// one of Opensky's own commands ("scroll down", "next tab") runs here at once, and the voice model isn't asked.
-// Anything else waits at most this long for that check, then goes to Bob.
+// Instant commands: with Opensky's local Whisper in Bob.app, a short phrase that is one of Opensky's own commands ("scroll
+// down", "next tab") runs here at once, and the voice model isn't asked. Anything else waits at most this long for that
+// check, then goes to Bob.
 const LOCAL_WAIT = 400;
-// Jon, 12/17: "It keeps pausing and saying the target changed." Opensky never acts on a target that no longer
-// looks as it did in the screenshot (still loading, moving, lit up under the pointer). For Bob that ends the step,
-// not the conversation: he gets a fresh look and decides again, at most twice per request. Nothing is clicked twice.
+// Opensky never acts on a target that no longer looks as it did in the screenshot (still loading, moving, lit up under the
+// pointer). For Bob that ends the step, not the conversation: he gets a fresh look and decides again, at most twice per
+// request. Nothing is clicked twice.
 const RELOOK = /^Paused · (?:The target changed|Waiting for a new screen)/;
 const RELOOKS = 2;
-// With Astra set up, Bob gets screen (Astra does it) in place of desktop (his own clicks).
-// Jon, 12/17: "The speed is just nothing like the demos." The quickest hands first: open_on_mac and find_files run
-// at once with no model; screen (Astra) does the clicking and typing. Everything happens in front of him.
+// With Astra set up, Bob gets screen (Astra does it) in place of desktop (his own clicks). The quickest hands first:
+// open_on_mac and find_files run at once with no model; screen (Astra) does the clicking and typing. Everything happens in
+// front of him.
 const QUICK_NOTE = `open_on_mac opens apps, web pages (several at once become tabs in his browser) and folders instantly, and find_files shows files in a Finder window instantly (a folder, a kind, how recent). Use them first whenever they're all it takes, and go straight to a site's search results by URL (amazon.com/s?k=flip+flops, walmart.com/search?q=flip+flops) instead of typing into its search box.`;
 const SCREEN_NOTE = `${QUICK_NOTE} screen hands everything else on his screen to GPT-6.3 Astra, a fast computer-use model working his real pointer and keys in his own apps and browser: say the whole task, including what's already open, e.g. "In Chrome, on the Amazon flip-flops results tab, open the first six products in new tabs, then do the same on the Walmart tab." It tells you what it did. Combine them: open_on_mac first, then screen for the clicking. While screen works, say a few words at most; never say it's done before it tells you.`;
 const clientTools = (astra) =>
@@ -51,8 +51,8 @@ const DOING = {
   find_files: "Finding your files…",
 };
 
-// Warm start (Jon, 12/17: "do number 1"): the bar showing asks the dashboard for the next session, so it's ready
-// when he speaks. A session may be opened for 10 minutes after it's made; a warm one is used within WARM_FOR.
+// Warm start: the bar showing asks the dashboard for the next session, so it's ready when he speaks. A session may be opened
+// for 10 minutes after it's made; a warm one is used within WARM_FOR.
 const WARM_FOR = 8 * 60_000;
 let warm = null;
 function prewarm({ token, url, fetch, astra = false } = {}) {
@@ -236,8 +236,7 @@ class BobLive extends Live {
       audio: {
         input: {
           format: { type: "audio/pcm", rate: 24000 },
-          // Jon's choice in Preferences → Voice: wait for the end of a thought, or answer after Opensky's
-          // short pause.
+          // His choice in Preferences → Voice: wait for the end of a thought, or answer after Opensky's short pause.
           turn_detection: this.quickTurns
             ? {
                 type: "server_vad",
@@ -281,7 +280,7 @@ class BobLive extends Live {
     this.relooks = 0;
     return super.ask(text);
   }
-  // Jon stopping Bob (by talking or typing) stops Astra too.
+  // Stopping Bob (by talking or typing) stops Astra too.
   interrupt() {
     this.handing?.abort();
     this.handing = null;

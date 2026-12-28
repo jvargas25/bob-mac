@@ -1,6 +1,5 @@
-// Has the screen reacted to what Bob just did, and has it finished changing? (Jon, 12/21: "with multi-turn complex tasks,
-// it fails pretty hardcore. Sometimes it clicks the wrong thing." He looked again 0.2 s after a click, when a real page
-// is still the old one.) The bar watches its live screen video in small gray squares, so this costs next to nothing.
+// Has the screen reacted to what Bob just did, and has it finished changing? The bar watches its live screen video in small
+// gray squares, so this costs next to nothing.
 const Calm = (() => {
   const SIZE = { w: 480, h: 300 };
   // How different a square must be to count, and how much of the screen that has to be.

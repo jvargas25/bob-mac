@@ -1,14 +1,13 @@
-// Instant hands on the Mac (Jon, 12/17: "The speed is just nothing like the demos"): what macOS does at once, with no
-// model in the loop. Opening apps, web pages (several become tabs) and folders, and showing files in a Finder search
-// window. Everything else on his screen goes to Astra (app/astra.js).
+// Instant hands on the Mac: what macOS does at once, with no model in the loop. Opening apps, web pages (several become
+// tabs) and folders, and showing files in a Finder search window. Everything else on his screen goes to Astra
+// (app/astra.js).
 const { execFile } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { appFor } = require("./open-windows");
 
-// "My browser" (Jon, 12/27: Bob opened Chrome; "he had to correct me and ask me to close Chrome"). Comet when it's on this
-// Mac, that's the one he uses; else the one macOS opens links with.
+// "My browser". Comet when it's on this Mac, that's the one he uses; else the one macOS opens links with.
 function hisBrowser({ exists = fs.existsSync, standard = () => "" } = {}) {
   if (exists("/Applications/Comet.app")) return "Comet";
   const name = String(standard() || "").replace(/\.app$/, "");

@@ -1,9 +1,7 @@
-// Astra at the wheel (Jon, 12/17, after Opensky with ChatGPT directly: "It was a lot faster, and I did prefer that",
-// then "go" on one shortcut with Astra at the wheel and Bob's abilities plugged in). GPT-6.3 Astra on its fastest
-// tier hears him, sees the screen and acts, as in Opensky's own ChatGPT mode, and has Bob too: his card from the
-// dashboard (who Jon is, his memory, his notes map), Bob's tools (notes, phone, calendar, mail, bigger jobs) and the
-// instant Mac tools. Replies show in the bar and are spoken in Bob's voice; bigger jobs answer over the dashboard's
-// answer stream, and Astra hears about them with the next thing he says.
+// Astra at the wheel. GPT-6.3 Astra on its fastest tier hears him, sees the screen and acts, as in Opensky's own ChatGPT
+// mode, and has Bob too: his card from the dashboard, Bob's tools (notes, phone, calendar, mail, bigger jobs) and the
+// instant Mac tools. Replies show in the bar and are spoken in Bob's voice; bigger jobs answer over the dashboard's answer
+// stream, and Astra hears about them with the next thing he says.
 const { Astra, SPEED } = require("./astra");
 const { BobLink } = require("./bob");
 const { tool } = require("./commands");

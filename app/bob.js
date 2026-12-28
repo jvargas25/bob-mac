@@ -1,7 +1,6 @@
-// Bob on the Mac: the link to Jon's Hermes Dashboard (its K86). The dashboard holds the keys, Bob's persona and
-// memory, and his notes; this app is Bob's body at the desk. It pairs once (Jon approves it on the dashboard),
-// then asks the dashboard for each voice session, hands it Bob's own tool calls, and hears back when work it
-// handed to the agents is done.
+// Bob on the Mac: the link to his Hermes Dashboard. The dashboard holds the keys, Bob's persona and memory, and
+// his notes; this app is Bob's body at the desk. It pairs once, then asks the dashboard for each voice session, hands it
+// Bob's own tool calls, and hears back when work it handed to the agents is done.
 const DEFAULT_URL = "https://hermes-dash-production.up.railway.app";
 
 // Only an https dashboard (http on this computer, for development).
@@ -282,7 +281,7 @@ class BobLink {
   }
 }
 
-// Pairing: a code shown here, typed by Jon on the dashboard's approval page, then this app's own token.
+// Pairing: a code shown here, typed by him on the dashboard's approval page, then this app's own token.
 async function pair({
   url,
   fetch = globalThis.fetch,

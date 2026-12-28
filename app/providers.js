@@ -14,7 +14,7 @@ const names = {
   trustedrouter: "TrustedRouter",
   routerlive: "OpenRouter",
   gemini: "Google",
-  // Bob on the Mac: Jon's dashboard makes the session (app/bob.js).
+  // Bob on the Mac: his dashboard makes the session (app/bob.js).
   bob: "Bob",
 };
 // Two ways to use one service share its key.
@@ -29,7 +29,7 @@ const slots = {
   trustedrouter: "trustedRouterSecret",
   routerlive: "routerSecret",
   gemini: "geminiSecret",
-  // The token the dashboard gave when Jon approved this Mac, not an API key.
+  // The token the dashboard gave when he approved this Mac, not an API key.
   bob: "bobSecret",
 };
 const variables = {

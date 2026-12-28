@@ -1,13 +1,13 @@
 # Bob on the Mac
 
-This is Jon's fork of [Opensky](https://github.com/saadkamal/opensky), the open-source Skydive. Opensky
+This is a fork of [Opensky](https://github.com/saadkamal/opensky), the open-source Skydive. Opensky
 already sees the screen, hears you and drives the Mac. This fork makes it Bob's front door at the desk, so
 talking to it is talking to Bob: the same persona, voice and memory as Bob Face on the glasses, his notes, his
 phone, his agents, and Bob for Chrome for the web.
 
 ## How it fits
 
-- **The brain stays on the dashboard.** The app pairs once with Jon's Hermes Dashboard. Each voice session
+- **The brain stays on the dashboard.** The app pairs once with its owner's Hermes Dashboard. Each voice session
   comes from the dashboard: Bob's card, voice and tools, plus this app's screen tool. The OpenAI key never
   reaches the Mac.
 - **The screen tool runs here.** `desktop` is Opensky's own: real pointer and keys, its review before anything
@@ -21,7 +21,7 @@ phone, his agents, and Bob for Chrome for the web.
 
 ## Speed
 
-- **Warm start:** showing the bar asks the dashboard for the next session, so it's ready when Jon speaks.
+- **Warm start:** showing the bar asks the dashboard for the next session, so it's ready when he speaks.
 - **Answer quickly** (Preferences → Voice): Bob answers after Opensky's 270 ms pause instead of waiting for the end
   of a thought.
 - **Instant commands:** with the local speech recognizer, a short phrase that is one of Opensky's own commands
@@ -31,10 +31,10 @@ phone, his agents, and Bob for Chrome for the web.
 ## Astra works the screen
 
 With **Astra works the screen** on (Preferences → Voice, or the offer the bar shows once Bob is paired), Bob keeps
-talking and hands screen work to GPT-6.3 Astra through Opensky's ChatGPT connection (Jon's ChatGPT plan, through
+talking and hands screen work to GPT-6.3 Astra through Opensky's ChatGPT connection (his own ChatGPT plan, through
 the Codex CLI). Bob's session gets a `screen` tool instead of `desktop`: he says the whole task in words, Astra does
 it with Opensky's own hands (the same guard and the same questions before anything that matters) and says what it
-did, then Bob looks at the screen and tells Jon.
+did, then Bob looks at the screen and tells him.
 
 - Turning it on downloads ChatGPT's connector if it's missing and signs in with ChatGPT once, in the browser.
 - Each conversation picks the newest Astra the account offers and its fastest tier (Ultrafast, else Priority),
@@ -53,10 +53,9 @@ test run of the whole app, refused actions went from 7 of 36 to 1 of 36.
 
 ## New engine (test)
 
-Off unless Jon turns on **New engine (test)** in Preferences → Voice. The switch shows on any paired Mac, whichever AI
+Off unless he turns on **New engine (test)** in Preferences → Voice. The switch shows on any paired Mac, whichever AI
 is chosen: turning it on makes Bob the AI, turning it off goes back to the one there was. (Preferences → Your AI →
-Switch → **Bob** also brings him back.) Off, Bob is exactly as above. Jon, 12/21, on
-beating OpenAI's Skydive: "Build and race it." Two models work at once, both through the dashboard, which keeps the
+Switch → **Bob** also brings him back.) Off, Bob is exactly as above. Two models work at once, both through the dashboard, which keeps the
 OpenAI key:
 
 - **Voice, ears and eyes: GPT-Live 1.2.** The bar holds one WebRTC connection: his microphone and, once the
@@ -66,13 +65,12 @@ OpenAI key:
   controls to the dashboard and gets steps back. They run here with Opensky's own hands: the same guard, Esc to stop. A step runs as soon as it's complete; the
   last batch can end the task without another look when nothing's left to check. `look_closer` reads small text from a
   full-sharpness crop. With Astra connected, `ask_astra` hands over the hard jobs.
-- **The shortcut starts him listening** without bringing the bar to the front, and pressed again stops him. What Jon says while it connects is kept and sent a
+- **The shortcut starts him listening** without bringing the bar to the front, and pressed again stops him. What he says while it connects is kept and sent a
   little fast until it's caught up.
-- GPT-Live sometimes hands over before Jon has finished. A first step that comes back while he's still talking waits
+- GPT-Live sometimes hands over before he has finished. A first step that comes back while he's still talking waits
   for the rest of his words (twice at most, so a long explanation doesn't hold Bob up).
-- What Jon adds while Bob works goes with the next picture. "Stop", "wait" or "never mind" stops at once, and whatever
-  follows ("Wait, make it Saturday") is what Bob does next. If Jon uses the mouse himself, Bob waits until it's still,
-  looks again and carries on (four times a job). Instant commands ("scroll down") still need no model.
+- What he adds while Bob works goes with the next picture. "Stop", "wait" or "never mind" stops at once, and whatever
+  follows ("Wait, make it Saturday") is what Bob does next. Moving the mouse doesn't stop Bob; clicks and typing make him wait a moment. Instant commands ("scroll down") still need no model.
 - **Files:** `files` (`app/mac-files.js`) lists, waits for a download, moves, copies, renames, makes folders and opens,
   without clicking in Finder. `wait_download` can put the file away and rename it in the same call, only when exactly one
   file arrived during the job. It never deletes or replaces, looks on disk afterwards,
@@ -84,8 +82,7 @@ OpenAI key:
 
 ### Whole jobs
 
-Jon, 12/21, after his first evening with it: "with multi-turn complex tasks, it fails pretty hardcore. Sometimes it
-clicks the wrong thing." On a test desktop with a website that answers as slowly as a real one, that version finished 4
+The first version failed at jobs of several steps, and sometimes clicked the wrong thing. On a test desktop with a website that answers as slowly as a real one, that version finished 4
 of 9 jobs. What it took:
 
 - **Aim in pixels.** Asked for Opensky's 0 to 1000, Terra hit 32 of 42 targets; in the picture's own pixels 42 of 42, a
@@ -98,13 +95,13 @@ of 9 jobs. What it took:
   place looks the same and nothing opened meanwhile; keys only while it's still the same page. "Next" that became
   "Finish" in the same spot is another button.
 - **What fails goes back to the hands**, with why: they look again and try another way, thinking harder after the second
-  miss. Five in a row, Jon's own no, or something only he can fix ends the job.
+  miss. Five in a row, his own no, or something only he can fix ends the job.
 - **Long jobs** start a fresh thread after 14 steps with a list of what's done, so answers stay quick, and Bob's voice
   hears where the job is.
 
 ### Fewer looks
 
-Jon, 12/26: "skydive is still MUCH faster", then "Build the speed changes". Every look costs about a second (a picture up,
+Every look costs about a second (a picture up,
 steps back), so Bob now looks less often:
 
 - **The whole job in one go.** Terra says up to 14 steps at once, with buttons that aren't on the screen yet by name:
@@ -136,10 +133,6 @@ the `named` lines.
 
 ### No questions, fewer words, and a memory
 
-Jon, 12/27, dictating to Bob on his Mac: "Bob doesn't always need to respond. Long-running context needs improvement: I had
-to correct Bob repeatedly to close the tabs he made. Typing this message was interrupted repeatedly, preventing Bob from
-finishing and sending it. Also, I don't like the permission dialogues. I don't want to have to allow or deny anything."
-
 - **Nothing asks him.** With Bob as the AI, "Ask before" is Never (`askMode` in `app/options.js`), whatever was set before,
   also for numbers, saved routines and file moves; choosing something else in Preferences brings questions back. In their
   place, before a step that sends, pays, deletes, runs or agrees, the app asks the dashboard whether his own words led to it
@@ -152,10 +145,10 @@ finishing and sending it. Also, I don't like the permission dialogues. I don't w
 - **Dictation.** When his words go on a page (`DICTATES`), Bob waits for a 0.8 s gap instead of 0.12, types each piece at the
   end of what's there, and sends when he says so. Opensky's own "type ..." command is off here: it typed "a message for me".
   An instant command that didn't take goes to the hands instead of ending in "You couldn't finish".
-- **His own keys** (12/27, 12:58 AM: "his typing got interrupted", with all of the above installed). On a Mac text goes in 60
+- **His own keys** (12/27: typing still got interrupted). On a Mac text goes in 60
   characters at a time, with a look 12 ms after each piece whether somebody pressed a key, and the last key was Bob's: every
   text longer than that stopped itself. `ownKeys` in `app/input-guard.js` compares the system's count of key presses with
-  Bob's own, so only one more than his is Jon. A nudge of the mouse doesn't stop words going in either (a click does, so
+  Bob's own, so only one more than his is somebody else's. A nudge of the mouse doesn't stop words going in either (a click does, so
   they can't land somewhere else), and if he is stopped, he goes on from the words that are in. The log says why: `duo did type: stopped, a key was
 pressed, 60 characters in`. The practice desktop types a text in one go and never saw this: to test typing, make it type in
   pieces and see its own keys.
@@ -166,12 +159,12 @@ pressed, 60 characters in`. The practice desktop types a text in one go and neve
 
 ### In his browser
 
-Jon, 12/27, 1:17 AM, after "search Amazon for socks, open the top five in tabs, scroll each to the reviews, recommend the
-best": Chrome opened instead of Comet, the list didn't scroll, tabs and reviews were hard to reach, and Bob answered with one
-Nike review. The log: every scroll "stopped, the pointer moved", a dozen clicks "the screen had changed".
+A shopping job of the kind "open the top five, read the reviews, recommend the best" failed: the wrong browser opened, the list
+didn't scroll, and Bob answered with a single review. The log: every scroll "stopped, the pointer moved", a dozen clicks "the
+screen had changed".
 
 - **Scrolling.** A Mac moves the pointer a moment after it's told to. A click waited for that, a scroll didn't, and took the old
-  place for Jon's hand. Now both wait until the pointer has arrived.
+  place for his hand. Now both wait until the pointer has arrived.
 - **A page that never rests** (an ad, pictures coming in) no longer costs him the click: it's enough that it looks the same
   around the button (`sameNear`), or that the app says it's the very same control and the only one of that name. Scrolling,
   waiting and the keys that go to a tab or move the page don't look at the page at all.
@@ -179,19 +172,16 @@ Nike review. The log: every scroll "stopped, the pointer moved", a dozen clicks 
 - **`read_page`** (`app/read-page.js`): the whole text of the page, reviews far below included, by select all and copy; his
   clipboard is put back. With `tabs` it goes through the tabs to the right as well. The page stays highlighted until someone
   clicks in it. The log says `duo read 5 in 2189 ms, 10285 characters`, never what.
-- **His browser** is Comet when it's on this Mac, else the one macOS opens links with (`hisBrowser`).
-- **A check whether he's human** is Jon's: Bob leaves that tab, goes on, and says which one needs him.
+- **His browser** is the one he uses most of those on this Mac, else the one macOS opens links with (`hisBrowser`).
+- **A check whether he's human** is his: Bob leaves that tab, goes on, and says which one needs him.
 - **What's missing comes first**: "I've read three of the five; two still want a check from you."
 
 The same job on a practice shop (ten socks, an ad that turns over, reviews 4,000 pixels down), on a copy of the app that
 behaves like a Mac (types in pieces, the pointer arrives late): Before: 14 looks and
-30.8 s; after: 4 looks and 12.3 s. With one page asking whether he's human: "I read four of the five; Bombora needs you to
+30.8 s; after: 4 looks and 12.3 s. With one page asking whether he's human: "I read four of the five; one shop needs you to
 complete a human check."
 
 ### Handing a job to the phone, and back
-
-Jon, 12/27: "On my Mac, I could say, 'Hey, hand this off to Bob on my phone.' Conversation starts on my phone: screen use, all
-context it needs, and then it finishes up. It could go both ways."
 
 - **To the phone:** the hands' `hand_to_phone` tool writes what is left to do; `story()` in `app/bob-duo.js` adds what was done
   here, what they read, and what was said. `POST /api/face/handoff` on the dashboard answers once a conversation has opened on
@@ -205,21 +195,18 @@ context it needs, and then it finishes up. It could go both ways."
 
 ### A job from one of his agents
 
-Jon, 12/27: "any agent here should be able to hand off a task to any active node either mac or phone. and a node should be able
-to ask bob here anything and get context and instruction back."
-
 - An agent posts the job to the dashboard; it reaches this Mac on the same line (`face.handoff` with `agent`). `app/handoffs.js`
   decides: not when it's locked, voice is off, he's talking with Bob already, or nobody touched the Mac for five minutes. For
   that, the app tells the dashboard every minute how long the keyboard and mouse have rested (`POST /api/face/presence`), and
   nothing of what he does; once he's away, nothing.
-- Bob says first who it's from and what it is, then starts. The bar says it too: "Health admin · Looking…".
+- Bob says first who it's from and what it is, then starts. The bar says it too: "Travel agent · Looking…".
 - **Nothing in the job is his word.** What the agent wrote is marked in the talk, in what's remembered and in what the next
   conversation is told, so `vouch` never counts it. What sends, pays or deletes waits for his own yes.
 - **His yes to what Bob asked** counts for exactly that (`saidYes`): "Would you like me to submit it?", "Yes, submit it", within
   three minutes. The silent check hears only his words; that sentence alone got 0.04 there, since nothing said what "it" was.
 - What came of it goes back to the agent (`jobDone`): done, not done and why, or that it waits for his word, and then what came
   of that. What he asks after that isn't theirs.
-- **`ask_bob`**: the hands ask the Bob at the dashboard for what they need and can't see, up to 75 s, or until Jon says something.
+- **`ask_bob`**: the hands ask the Bob at the dashboard for what they need and can't see, up to 75 s, or until he says something.
   A later answer goes to them with the next step, or starts the job again, unless he said never mind. It's for them, not read out,
   and never his OK. The logs say `asked home, answered after 3024 ms`.
 
@@ -260,7 +247,7 @@ window of the app in front. They used to go through the app's Window menu, where
 
 ### Beside him
 
-"When I use Skydive, my own interactions never interfere" (12/27). Most clicks go to the button itself and never use the pointer,
+Most clicks go to the button itself and never use the pointer,
 so where it is matters only while Bob has borrowed it: from putting it on a place to clicking there. Nudged just then, he waits
 until the hand has left the mouse alone and puts it back on the spot (`app/beside.js`). Moving the mouse no longer pauses or ends a
 job. Clicks and typing still make him wait a moment: keys go to whatever is in front, and there is only one of that. To work in an
@@ -291,8 +278,8 @@ time, begun 12 min ago: EXC_BAD_ACCESS SIGSEGV in …`, with the first functions
 ### Bob's cursor
 
 A blue arrow glides to each place Bob clicks or scrolls, and a ring shows the click (`app/bob-cursor.js`; Preferences → Voice →
-Bob's cursor). It comes out of the bar, stays while he works, and goes when he's done or when Jon takes the mouse. The pointer
-itself goes back to where Jon had it.
+Bob's cursor). It comes out of the bar, stays while he works, and goes when he's done or when he takes the mouse. The pointer
+itself goes back to where he had it.
 
 - Both are tiny windows that let every click through. The arrow stands beside the spot, not on it, so asking macOS what's at that
   spot finds the app's own button.
@@ -303,11 +290,11 @@ itself goes back to where Jon had it.
 
 ## Files
 
-- `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, Jon approves "Bob on the
+- `app/bob.js`: the dashboard link. Pairing (`/face/pair/start` with `surface: "mac"`, he approves "Bob on the
   Mac" with the code), the session (`POST /api/face/secret`), Bob's tools (`POST /api/face/tool`), and the
   answer stream (`/api/face/events`).
 - `app/forward.js`: an app comes to the front before Bob clicks in it.
-- `app/beside.js`: Jon's pointer stays his; Bob borrows it for one click.
+- `app/beside.js`: his pointer stays his; Bob borrows it for one click.
 - `app/own-escape.js`: Bob's own Escape never reaches his stop shortcut.
 - `app/bob-cursor.js` (with `cursor.html`, `ring.html`, `cursor-view.js`): Bob's own cursor.
 - `app/open-windows.js`: the apps and windows that are open, and which app a site belongs to.
@@ -345,16 +332,14 @@ borrows Terminal's permissions instead, and granting Electron doesn't help.)
 4. From then on, open Bob from Applications, the Dock or Spotlight, and press Ctrl+Space to talk. **Start at
    login** is in Bob's Preferences.
 
-The dashboard address defaults to Jon's; set `bobUrl` in the app's preferences file to use another.
+Set `bobUrl` in the app's preferences file to use another dashboard.
 
-## Speed (12/17, after Jon's first tries with Astra)
+## Speed (12/17, after the first tries with Astra)
 
-Jon: "When I told it to open Amazon and find me some flip-flops, it did it in the browser, and I didn't know what was
-happening because the browser was not front and center. It kept running into a bot check." And "The speed is just
-nothing like the demos."
+It worked in a browser he couldn't see, ran into bot checks, and was slow.
 
 - **In front of him:** with Astra, Bob's session has no background browser (the dashboard leaves it out when the app
-  sends `screen`). Everything happens in Jon's own apps and browser.
+  sends `screen`). Everything happens in his own apps and browser.
 - **Instant hands, no model:** `open_on_mac` opens apps (`open -a`), web pages (several become tabs in his browser) and
   folders in his home folder at once; Bob goes straight to a site's search results by URL. `find_files` shows files in
   a Finder search window (a saved search over a folder: kind, how recent, name) and says how many and the newest
@@ -367,18 +352,17 @@ nothing like the demos."
 
 ## Astra at the wheel (12/17)
 
-Jon tried Opensky's own ChatGPT mode next to Bob: "It was a lot faster, and I did prefer that." He chose one shortcut
-with Astra at the wheel and Bob's abilities plugged in. With Astra on, **Astra at the wheel** (Preferences → Voice, on
+Opensky's own ChatGPT mode was faster than Bob, so one shortcut puts Astra at the wheel with Bob's abilities plugged in. With Astra on, **Astra at the wheel** (Preferences → Voice, on
 by default) makes `BobAstra` (`app/bob-astra.js`) Bob's connection instead of `BobLive`:
 
 - It's Opensky's ChatGPT connection (`Subscription`), held to the newest Astra on its fastest tier, hearing him
   through this Mac's speech recognizer (Astra takes no audio itself) with Opensky's instant commands.
-- The thread gets Bob's card and tools from the dashboard (`POST /api/face/agent`: who Jon is, his memory, his notes
+- The thread gets Bob's card and tools from the dashboard (`POST /api/face/agent`: who he is, his memory, his notes
   map; notes, phone, calendar, mail, bigger jobs), plus `open_on_mac` and `find_files`. Bob's tools run through
   `/api/face/tool`, as in a voice session. Without the card (an older dashboard), it's Astra with the Mac's tools.
 - Replies show in the bar and are spoken in Bob's voice (`/api/face/speak`, played by the bar; talking stops it). A
   bigger job's answer is said when it's quiet, and Astra hears it with the next screen.
-- Bob's context now passes through Jon's ChatGPT plan, not the dashboard's API key.
+- Bob's context now passes through his ChatGPT plan, not the dashboard's API key.
 
 Fixes for both connections:
 
@@ -390,9 +374,6 @@ Fixes for both connections:
 - "Display changed" stops work only when the screen itself changes, not when the Dock or menu bar moves the work area.
 
 ## Updates and permissions
-
-Jon, 12/17: "can you auto deploy new changes without me having to rebuild the app myself every time? and without
-having to grant permissions again and again?"
 
 - **Signing:** `bob-app.sh` signs Bob.app with **Bob Local Signing**, a self-signed code-signing certificate it makes
   once in the login keychain (no Apple developer account). macOS ties the microphone, Screen Recording and

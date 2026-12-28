@@ -10,7 +10,7 @@ const {
   savedSearch,
 } = require("../app/mac-actions");
 
-const HOME = "/Users/jon";
+const HOME = "/Users/alex";
 const recorder = (answers = {}) => {
   const ran = [];
   const exec = async (file, args) => {
@@ -44,8 +44,8 @@ test("apps, pages as tabs and folders open at once; anything else is refused", a
       "https://amazon.com/s?k=flip+flops",
       "https://www.walmart.com/search?q=flip+flops",
     ],
-    ["/usr/bin/open", "/Users/jon/Downloads"],
-    ["/usr/bin/open", "/Users/jon/Documents/Taxes"],
+    ["/usr/bin/open", "/Users/alex/Downloads"],
+    ["/usr/bin/open", "/Users/alex/Documents/Taxes"],
   ]);
   assert.match(said, /^Opened Finder, 2 pages as tabs, Downloads, Taxes\./);
   assert.match(
@@ -56,13 +56,13 @@ test("apps, pages as tabs and folders open at once; anything else is refused", a
 });
 
 test("places are his usual folders or paths inside his home folder", () => {
-  assert.equal(place("downloads", HOME), "/Users/jon/Downloads");
-  assert.equal(place("~/Desktop/", HOME), "/Users/jon/Desktop");
-  assert.equal(place(undefined, HOME), "/Users/jon/Downloads");
-  assert.equal(place("home", HOME), "/Users/jon");
+  assert.equal(place("downloads", HOME), "/Users/alex/Downloads");
+  assert.equal(place("~/Desktop/", HOME), "/Users/alex/Desktop");
+  assert.equal(place(undefined, HOME), "/Users/alex/Downloads");
+  assert.equal(place("home", HOME), "/Users/alex");
   assert.equal(place("Applications", HOME), "/Applications");
-  assert.throws(() => place("/Users/megan", HOME), /home folder/);
-  assert.throws(() => place("~/../megan", HOME), /home folder/);
+  assert.throws(() => place("/Users/robin", HOME), /home folder/);
+  assert.throws(() => place("~/../robin", HOME), /home folder/);
 });
 
 test("a Spotlight query for what he asked", () => {
@@ -78,20 +78,20 @@ test("a Spotlight query for what he asked", () => {
     fileQuery({ kind: "nonsense", within_hours: -3 }),
     'kMDItemContentTypeTree != "public.folder"',
   );
-  const xml = savedSearch("a && b < c", "/Users/jon/Downloads");
+  const xml = savedSearch("a && b < c", "/Users/alex/Downloads");
   assert.match(xml, /<string>a &amp;&amp; b &lt; c<\/string>/);
   assert.match(
     xml,
-    /<key>FXScopeArrayOfPaths<\/key>\s*<array>\s*<string>\/Users\/jon\/Downloads<\/string>/,
+    /<key>FXScopeArrayOfPaths<\/key>\s*<array>\s*<string>\/Users\/alex\/Downloads<\/string>/,
   );
 });
 
 test("photos from the last day in Downloads: a Finder search window, and what's there", async () => {
   const found =
     [
-      "/Users/jon/Downloads/a.jpg",
-      "/Users/jon/Downloads/b.png",
-      "/Users/jon/Downloads/sub/c.heic",
+      "/Users/alex/Downloads/a.jpg",
+      "/Users/alex/Downloads/b.png",
+      "/Users/alex/Downloads/sub/c.heic",
     ].join("\n") + "\n";
   const { ran, exec } = recorder({ mdfind: found });
   const written = [];
@@ -110,7 +110,7 @@ test("photos from the last day in Downloads: a Finder search window, and what's 
   assert.deepEqual(ran[0], [
     "/usr/bin/mdfind",
     "-onlyin",
-    "/Users/jon/Downloads",
+    "/Users/alex/Downloads",
     fileQuery({ kind: "images", within_hours: 24 }),
   ]);
   assert.equal(

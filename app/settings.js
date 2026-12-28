@@ -338,8 +338,8 @@ const pages = {
           prefs.autoListen,
           attempt((on) => set("autoListen", on)),
         ),
-      // Bob's quick engine, being raced against today's (Jon, 12/21: "Build and race it").
-      // Shown whichever AI is chosen: turning it on makes Bob the AI.
+      // Bob's quick engine, being raced against today's. Shown whichever AI is
+      // chosen: turning it on makes Bob the AI.
       (prefs.provider === "bob" || prefs.paired) &&
         toggles(
           tr("New engine (test)"),
@@ -363,8 +363,7 @@ const pages = {
           prefs.bobCursor,
           attempt((on) => set("bobCursor", on)),
         ),
-      // Bob on the Mac (Jon, 12/17: "make number 2 a setting"): when Bob takes his turn. Applies from the next
-      // conversation.
+      // Bob on the Mac: when Bob takes his turn. Applies from the next conversation.
       prefs.voice &&
         prefs.provider === "bob" &&
         !prefs.duo &&
@@ -378,7 +377,7 @@ const pages = {
           prefs.quickTurns,
           attempt((on) => set("quickTurns", on)),
         ),
-      // Bob on the Mac (Jon, 12/17: "Do Astra first"): who works the screen while Bob talks.
+      // Bob on the Mac: who works the screen while Bob talks.
       prefs.provider === "bob" &&
         toggles(
           tr("Astra works the screen"),
@@ -390,7 +389,7 @@ const pages = {
           prefs.astra,
           attempt((on) => set("astra", on)),
         ),
-      // Jon, 12/17, chose "Astra at the wheel" after trying Opensky with ChatGPT directly ("a lot faster").
+      // Astra hears him and acts itself.
       prefs.provider === "bob" &&
         prefs.astra &&
         toggles(
@@ -636,7 +635,7 @@ const pages = {
     ];
   },
   updates() {
-    // Bob.app (Jon, 12/17: "auto deploy new changes"): he pulls and builds his own updates.
+    // Bob.app: he pulls and builds his own updates.
     if (prefs.bob)
       return [
         row("Bob " + prefs.bob.commit, prefs.updateProgress, ""),

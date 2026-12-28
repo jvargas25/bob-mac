@@ -91,14 +91,14 @@ test("the build record is read only when it's whole", () => {
   fs.writeFileSync(
     file,
     JSON.stringify({
-      source: "/Users/jon/bob-mac",
+      source: "/Users/alex/bob-mac",
       branch: "bob/front-door",
       commit: OLD,
       path: "/n/bin",
     }),
   );
   assert.deepEqual(readBuild(file), {
-    source: "/Users/jon/bob-mac",
+    source: "/Users/alex/bob-mac",
     branch: "bob/front-door",
     commit: OLD,
     path: "/n/bin",

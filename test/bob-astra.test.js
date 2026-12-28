@@ -47,7 +47,7 @@ async function until(check) {
   assert.ok(check(), "timed out");
 }
 const card = {
-  instructions: "You are Bob, Jon's assistant, at his Mac.",
+  instructions: "You are Bob, Alex's assistant, at his Mac.",
   tools: [
     {
       name: "search_notes",
@@ -163,7 +163,7 @@ test("Astra at the wheel: Bob's card and tools, the instant Mac tools, on the ne
     start.dynamicTools.every((t) => t.inputSchema),
     "each with its schema",
   );
-  assert.match(start.developerInstructions, /^You are Bob, Jon's assistant/);
+  assert.match(start.developerInstructions, /^You are Bob, Alex's assistant/);
   assert.match(start.developerInstructions, /Be fast\./);
   assert.match(start.developerInstructions, /Answer in English\./);
   assert.match(
@@ -193,12 +193,12 @@ test("without the dashboard's card it's still Astra with the Mac's own tools", a
 
 test("Bob's tools run on the dashboard, the Mac's here; the reply is said in Bob's voice", async () => {
   const { bot, made, out } = setup();
-  await bot.ask("What's Megan's birthday, and open my Downloads");
+  await bot.ask("What's Robin's birthday, and open my Downloads");
   const s = server(made);
-  toolCall(s, 7, "search_notes", { query: "Megan birthday" });
+  toolCall(s, 7, "search_notes", { query: "Robin birthday" });
   await until(() => reply(s, 7));
   assert.deepEqual(out.tools, [
-    ["search_notes", { query: "Megan birthday" }, "t1:7"],
+    ["search_notes", { query: "Robin birthday" }, "t1:7"],
   ]);
   assert.deepEqual(reply(s, 7).result, {
     success: true,
@@ -214,13 +214,13 @@ test("Bob's tools run on the dashboard, the Mac's here; the reply is said in Bob
     out.statuses.includes("Looking in your notes…") &&
       out.statuses.includes("Opening…"),
   );
-  finish(s, "Megan's birthday is May 3rd. Downloads is open.");
+  finish(s, "Robin's birthday is May 3rd. Downloads is open.");
   await until(() => out.spoken.length);
   assert.deepEqual(out.done, [
-    "Megan's birthday is May 3rd. Downloads is open.",
+    "Robin's birthday is May 3rd. Downloads is open.",
   ]);
   assert.deepEqual(out.spoken, [
-    "Megan's birthday is May 3rd. Downloads is open.",
+    "Robin's birthday is May 3rd. Downloads is open.",
   ]);
   bot.close();
 });

@@ -1,8 +1,6 @@
-// The first click on an app that isn't in front only brings it there, on a Mac. (Jon, 12/27: "My first click only brought that app
-// forward, and I initially reported it done.") So Bob brings it there first, and then his click does what it's for.
-//
-// over(place): the app whose window is there, {id}, or null when it isn't known or a menu is in the way (it would close).
-// front(): the app in front, {id}. open(id): brings an app to the front. True when it was needed.
+// The first click on an app that isn't in front only brings it there, on a Mac. So Bob brings it there first, and then his
+// click does what it's for.  over(place): the app whose window is there, {id}, or null when it isn't known or a menu is in
+// the way (it would close). front(): the app in front, {id}. open(id): brings an app to the front. True when it was needed.
 async function bringForward(place, { over, front, open, delay }) {
   const was = front();
   const owner = was && over(place);

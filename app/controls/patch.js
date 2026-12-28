@@ -1,6 +1,5 @@
-// Is the control still what it was in the picture the model chose it from? Two pictures of the same small area, as
-// BGRA pixels. (Jon, 12/17: "It keeps pausing and saying the target changed." The pointer is drawn into every picture,
-// so moving it onto a button looked like a new button; and many buttons light up under it.)
+// Is the control still what it was in the picture the model chose it from? Two pictures of the same small area, as BGRA
+// pixels.
 
 // How far the pointer reaches around its position, in picture pixels (arrow, hand or text cursor).
 const REACH = { left: 16, top: 16, right: 26, bottom: 32 };

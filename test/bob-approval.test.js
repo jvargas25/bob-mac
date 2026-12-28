@@ -70,7 +70,7 @@ function load() {
   return { approve: mod.exports.approve, ipcMain, panels };
 }
 
-// Jon's first approval in Bob.app, 12/17: "TypeError: listen is not a function at IpcMainImpl.painted". With no
+// The first approval in Bob.app, 12/17: "TypeError: listen is not a function at IpcMainImpl.painted". With no
 // local speech server, main passed listen: false, and optional chaining calls false.
 test("an approval that can't hear a spoken answer still shows, and a click answers it", async () => {
   for (const listen of [false, undefined]) {

@@ -1,8 +1,7 @@
-// Steps said ahead (Jon, 12/26, on Skydive being much faster: "Build the speed changes"). Every look by the hands costs
-// about a second, so they say the whole rest of a job at once and name the buttons that aren't on the screen yet. This
-// finds each one when its turn comes: pressed the moment it's there, by the exact words on it, or by the quick picker's
-// choice from what's on the screen (the dashboard's POST /api/face/pick) when the words differ. Not found, or not sure,
-// and the rest isn't done: the hands get the new picture, as they always did.
+// Steps said ahead. Every look by the hands costs about a second, so they say the whole rest of a job at once and name the
+// buttons that aren't on the screen yet. This finds each one when its turn comes: pressed the moment it's there, by the
+// exact words on it, or by the quick picker's choice from what's on the screen (the dashboard's POST /api/face/pick) when
+// the words differ. Not found, or not sure, and the rest isn't done: the hands get the new picture, as they always did.
 
 // How long the screen gets to answer, by what was done before. A page or a menu can take a while; a tick shows at once.
 const PAGE = 1500;

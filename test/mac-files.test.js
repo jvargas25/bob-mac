@@ -29,7 +29,7 @@ function home() {
   return { dir, put, asked, ran, files, has };
 }
 
-test("Jon's PDF: downloaded, found by part of its name, moved with his OK, and checked", async () => {
+test("a PDF: downloaded, found by part of its name, moved with his OK, and checked", async () => {
   const h = home();
   h.put("Downloads/Old notes.txt", "old", 86400);
   // Still arriving, then whole.

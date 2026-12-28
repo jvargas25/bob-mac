@@ -1,7 +1,6 @@
-// How Bob ended the last time: closed, or gone down. (12/27: his app went away six seconds after a conversation was stopped, and
-// nothing said whether Jon had quit it.) A small file says he's running; closing him changes it. Found saying "running" at the
-// next start, he went down, and macOS's own report of that is read for the kind of fault and the functions it was in. Only
-// those: never a file's name, a window's title or anything said.
+// How Bob ended the last time: closed, or gone down. A small file says he's running; closing him changes it. Found saying
+// "running" at the next start, he went down, and macOS's own report of that is read for the kind of fault and the functions
+// it was in. Only those: never a file's name, a window's title or anything said.
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");

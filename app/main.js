@@ -42,12 +42,13 @@ const {
 const { LocalCommands, folders, programs, validate } = require("./commands");
 const { windowsApps, openWindowsApp } = require("./windows-apps");
 const Live = require("./realtime");
-// Bob on the Mac (this fork): Jon's dashboard is the brain, this app Bob's body at the desk.
+// Bob on the Mac (this fork): his dashboard is the brain, this app Bob's body
+// at the desk.
 const BobLive = require("./bob-live");
 const { BobAstra } = require("./bob-astra");
 const { BobDuo } = require("./bob-duo");
 const { Hands, pickAstra } = require("./astra");
-const { pair: pairDashboard, BobLink } = require("./bob");
+const { pair: pairDashboard, BobLink, dashboardUrl } = require("./bob");
 const { whyNot, sayWhetherHere } = require("./handoffs");
 const { BobCursor } = require("./bob-cursor");
 const { OwnEscape } = require("./own-escape");
@@ -144,8 +145,8 @@ const tr = (text, values) => translate(locale, text, values);
 let visibility;
 const provider = () =>
   config.provider || availableKey(config, providerEnv) || "chatgpt";
-// This fork starts by pairing with Jon's dashboard (Bob becomes the connection); macOS asks for each access
-// when it's first needed.
+// This fork starts by pairing with his dashboard (Bob becomes the connection); macOS asks for each access when it's first
+// needed.
 const firstPairing = () => !config.provider && !config.bobSecret;
 let auth;
 async function account(login) {
@@ -235,9 +236,9 @@ const packagedPrograms = (name) =>
         (mac ? "mac" : "win") + "-" + process.arch,
       );
 const localWhisper = () => !!whisper && !whisper.incomplete;
-// Bob with Astra on (Jon, 12/17, chose "Astra at the wheel"): Astra hears him, acts and answers in Bob's voice,
-// with Bob's card and tools (app/bob-astra.js). Off: Bob's voice model talks and hands screen work to Astra.
-// Bob's quick engine (app/bob-duo.js) comes before Astra when it's on. Never on by default.
+// Bob with Astra on: Astra hears him, acts and answers in Bob's voice, with Bob's card and tools (app/bob-astra.js). Off:
+// Bob's voice model talks and hands screen work to Astra. Bob's quick engine (app/bob-duo.js) comes before Astra when it's
+// on. Never on by default.
 const duo = () => config.duo === true;
 const astraWheel = () =>
   !duo() && config.astra === true && config.astraWheel !== false;
@@ -660,9 +661,9 @@ function change(name, value) {
   refreshSettings();
   return settings();
 }
-// Astra (Jon, 12/17: "Do Astra first ... fast mode with astra"): Bob keeps talking and hands screen work to
-// GPT-6.3 Astra through ChatGPT. Turning it on gets ChatGPT's connector if it's missing and signs in once; the
-// newest Astra and its fastest tier are picked again for each conversation (app/astra.js).
+// Astra: Bob keeps talking and hands screen work to GPT-6.3 Astra through ChatGPT. Turning it on gets ChatGPT's connector if
+// it's missing and signs in once; the newest Astra and its fastest tier are picked again for each conversation
+// (app/astra.js).
 let astraSetup = null,
   astraSignIn = false,
   astraHands = null;
@@ -1177,7 +1178,7 @@ async function show() {
   bar.show();
   bar.focus();
   ui("focus");
-  // Bob's next session is asked for now, so it's ready when Jon speaks.
+  // Bob's next session is asked for now, so it's ready when he speaks.
   if (provider() === "bob" && config.bobSecret && (duo() || astraWheel()))
     warmUp();
   else if (provider() === "bob" && config.bobSecret) {
@@ -1204,7 +1205,7 @@ function listenNow() {
   bar.showInactive();
   ui("listen");
 }
-// Jon, 12/27: a job Bob on the phone hands to this Mac. The dashboard says so on a line that's open as long as the app is;
+// A job Bob on the phone hands to this Mac. The dashboard says so on a line that's open as long as the app is;
 // the conversation opens here by itself and starts on it. (From here to the phone: hand_to_phone in app/bob-duo.js.)
 let handoffs = null;
 let handoffsReady = false;
@@ -1383,8 +1384,8 @@ function listeningTip() {
     ? tr("Opensky · Sharing screen and microphone")
     : tr("Opensky · Listening");
 }
-// Bob is done on the screen, or Jon has taken over: his cursor goes, and the pointer goes back to where Jon had it, if
-// it's still where Bob left it.
+// Bob is done on the screen, or he has taken over himself: his cursor goes, and the pointer goes back to where he had it, if it's
+// still where Bob left it.
 let home = null;
 let borrowed = null;
 let lastEnd = null;
@@ -2186,8 +2187,8 @@ let chosen = "";
 function configured() {
   return Boolean(config.provider || availableKey(config, providerEnv));
 }
-// Pairing with Jon's dashboard: a code in the bar, his approval page in the browser, then this Mac's own token,
-// kept encrypted like a key.
+// Pairing with his dashboard: a code in the bar, his approval page in the browser, then this Mac's own token, kept
+// encrypted like a key.
 let pairing = null;
 function pairBob() {
   if (pairing) return pairing;
@@ -2214,6 +2215,7 @@ function pairBob() {
         provider: "bob",
         models: { ...config.models, bob: "bob" },
         bobSecret: safeStorage.encryptString(token).toString("base64"),
+        bobUrl: dashboardUrl(config.bobUrl),
         onboarded: true,
         reviewMode: config.reviewMode || "matters",
       });
@@ -2353,8 +2355,7 @@ function connect() {
           },
         }
       : {}),
-    // A turn that couldn't finish: while he's talking, the conversation stays and listens, so he can say what to do
-    // instead (Jon, 12/17: "I couldn't follow up and say, 'You opened an audio file instead of the image'").
+    // A turn that couldn't finish: while he's talking, the conversation stays and listens, so he can say what to do instead.
     paused: (message) => {
       if (!voice) return stop(message);
       finish(tr(message).replace(/^[^·]*· /, ""), "paused");
@@ -2428,9 +2429,8 @@ function connect() {
     },
     arm,
   };
-  // Bob with Astra: one Astra for the app, kept warm between conversations (Jon, 12/17: a delay before anything
-  // happened), doing the screen work he hands it. app/astra.js gives it a fresh thread after a quiet spell.
-  // The quick engine keeps it for the hard jobs.
+  // Bob with Astra: one Astra for the app, kept warm between conversations, doing the screen work he hands it. app/astra.js
+  // gives it a fresh thread after a quiet spell. The quick engine keeps it for the hard jobs.
   if (mode === "bob" && config.astra === true && !astraWheel()) {
     const hands = (astraHands ??= new Hands(callbacks));
     callbacks.hands = hands;
@@ -3012,6 +3012,13 @@ else
     hotkey = new Hotkey(globalShortcut, toggle);
     handoffsReady = true;
     listenForHandoffs();
+    // This Mac keeps its dashboard's address itself, so the app needn't have one built in.
+    if (config.bobSecret && !config.bobUrl)
+      try {
+        write({ ...config, bobUrl: dashboardUrl() });
+      } catch {
+        // The built-in one is used until it can be kept.
+      }
     if (bobBuild) {
       lastEnd = new LastEnd(path.join(app.getPath("userData"), "running.json"));
       bobLog(lastEnd.started());
@@ -3055,8 +3062,8 @@ else
     });
     function displayChanged(_event, _display, changed) {
       if (bar.isDestroyed()) return;
-      // Bob, 12/17 (Jon's "Display changed. Ask again." when Music opened): macOS reports the work area moving when
-      // the Dock or menu bar changes. The screen itself is the same, so work goes on.
+      // Bob, 12/17: macOS reports the work area moving when the Dock or menu bar changes. The screen itself is the same, so
+      // work goes on.
       const screenMoved =
         !Array.isArray(changed) || changed.some((m) => m !== "workArea");
       if (

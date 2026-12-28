@@ -1,8 +1,7 @@
-// Bob's quick engine (Jon, 12/21, on beating OpenAI's Skydive: "Build and race it"). Two models at once, both through
-// Jon's dashboard. GPT-Live 1.2 hears him, talks and watches the screen as live video (the bar holds that connection,
-// app/bar.js). When he wants something done it hands over, and GPT-6.1 Terra is the hands: a sharp picture goes up, the
-// clicks and keys come back, and they run here with Opensky's own hands, the same guard and the same questions before
-// anything that matters. It's off unless he turns it on in Preferences → Voice.
+// Bob's quick engine. Two models at once, both through his dashboard. GPT-Live 1.2 hears him, talks and watches the screen
+// as live video (the bar holds that connection, app/bar.js). When he wants something done it hands over, and GPT-6.1 Terra
+// is the hands: a sharp picture goes up, the clicks and keys come back, and they run here with Opensky's own hands, the same
+// guard and the same questions before anything that matters. It's off unless he turns it on in Preferences → Voice.
 const { BobLink } = require("./bob");
 const { tool: desktop, validate } = require("./commands");
 const { SPEED } = require("./astra");
@@ -25,8 +24,7 @@ const delay = (ms, signal) =>
   });
 
 // Terra aims in the picture's own pixels. Asked for Opensky's 0 to 1000 it hit 32 of 42 targets, often 20 pixels off or
-// answering in pixels anyway; in pixels 42 of 42, a pixel from the middle. (12/21, Jon: "Sometimes it clicks the wrong
-// thing.") The app turns them into Opensky's scale.
+// answering in pixels anyway; in pixels 42 of 42, a pixel from the middle. The app turns them into Opensky's scale.
 const pixel = (description) => ({ type: "number", minimum: 0, description });
 const steps = desktop.parameters.properties.steps;
 // This many steps in one call: most jobs, start to end.
@@ -131,8 +129,6 @@ const stopTool = {
     "End the conversation: he said goodbye, that's all, or to stop listening.",
   parameters: { type: "object", properties: {} },
 };
-// Jon, 12/27: "On my Mac, I could say, 'Hey, hand this off to Bob on my phone.' Conversation starts on my phone: screen use,
-// all context it needs, and then it finishes up. It could go both ways."
 const phoneTool = {
   type: "function",
   name: "hand_to_phone",
@@ -150,8 +146,7 @@ const phoneTool = {
     },
   },
 };
-// Jon, 12/27: "a node should be able to ask bob here anything and get context and instruction back." The Bob at the dashboard
-// has his notes, his mail and what was agreed; the answer is for these hands, not to be read out.
+// The Bob at the dashboard has his notes, his mail and what was agreed; the answer is for these hands, not to be read out.
 const askTool = {
   type: "function",
   name: "ask_bob",
@@ -262,8 +257,8 @@ const BYE = new RegExp(
   "i",
 );
 const BYE_AFTER = 3500;
-// What went wrong with a step goes back to the hands, who look again and find another way; it isn't the end of the job.
-// Only Jon's own no, or something only he can fix, is. (12/21: "it completely failed and could not recover.")
+// What went wrong with a step goes back to the hands, who look again and find another way; it isn't the end of the job. Only
+// his own no, or something only he can fix, is.
 const FINAL =
   /cancelled|You took control|using the mouse|Another action is pending|Allow Accessibility|No current screen/i;
 const RELOOK = /The target changed|Waiting for a new screen/;
@@ -296,7 +291,7 @@ const PLAINLY = {
   agree: /\b(?:agree|accept|allow|approve|install|sign|reject|update)\b/i,
 };
 const NOT = /\b(?:don['’]?t|do not|not|never|without|before|until|draft)\b/i;
-// "Reply to Megan, but let me read it first", "show me before you send it", "don't submit it", "not yet": it waits for his
+// "Reply to Robin, but let me read it first", "show me before you send it", "don't submit it", "not yet": it waits for his
 // word, however sure the check is that he wants it in the end.
 const WAIT = [
   String.raw`\b(?:read|see|check|review|look|hear|approve|show me)\b(?:\W+\w+){0,5}?\W+first\b`,
@@ -365,9 +360,8 @@ const QUIET_FOR = 60_000;
 // explanation doesn't keep Bob from starting.
 const HOLDS = 2;
 const spoken = (text) => /[\p{L}\p{N}]/u.test(text);
-// Dictating, or explaining at length: pauses to think are part of it. (Jon, 12/27: "Typing this message was interrupted
-// repeatedly, preventing Bob from finishing and sending it." Every pause ended the job, and Bob said so out loud.) When
-// what he says goes on a page, and has this many words or follows words Bob just typed, Bob waits for a longer gap.
+// Dictating, or explaining at length: pauses to think are part of it. When what he says goes on a page, and has this many
+// words or follows words Bob just typed, Bob waits for a longer gap.
 const DICTATES =
   /\b(?:type|write|dictate|draft|message|reply|respond|e-?mail|text|note|prompt|post|comment|tell|say(?:ing)?)\b/i;
 const LONG_WORDS = 10;
@@ -457,7 +451,8 @@ class BobDuo {
         exec: (file, args) => runFile(file, args),
       });
     this.counter = 0;
-    this.user = "Jon";
+    // His name comes with the hands, from the dashboard.
+    this.user = "The user";
     this.warm();
     this.stopEvents = this.link.events((answer) => this.answer(answer));
   }
@@ -698,10 +693,9 @@ class BobDuo {
       });
     return this.begin(true);
   }
-  // A job Bob on the phone handed to this Mac: start on it, knowing what happened there.
-  // said: his own words there. The job's text is Bob's, so what sends or pays is checked against those (vouch).
-  // by: one of his assistants handed it over instead (Jon, 12/27: "any agent here should be able to hand off a task to any
-  // active node"). He's told first whose it is, none of it counts as his words, and what came of it goes back to them.
+  // A job Bob on the phone handed to this Mac: start on it, knowing what happened there. said: his own words there. The
+  // job's text is Bob's, so what sends or pays is checked against those (vouch). by: one of his assistants handed it over
+  // instead. He's told first whose it is, none of it counts as his words, and what came of it goes back to them.
   takeOver({ job, brief, said, by, id }) {
     const story = String(brief || "").slice(0, 8000);
     const told = by
@@ -1300,7 +1294,7 @@ class BobDuo {
       call.output = `That didn’t work: ${error.message}`;
     }
   }
-  // The Bob at the dashboard answers in a minute or so. What Jon says meanwhile comes first; the answer isn't lost.
+  // The Bob at the dashboard answers in a minute or so. What he says meanwhile comes first; the answer isn't lost.
   async askHome(task, call, args) {
     const { signal } = task.controller;
     const question = String(args?.question || "").trim();
@@ -1524,8 +1518,8 @@ class BobDuo {
         // Words he typed are there or the step would say so; a click has to have moved something besides its button.
         (calm?.changed !== false || typed)
       ) {
-        // A quick look whether it really came out that way: a page he hadn't seen, or a click that only brought a window forward
-        // (Jon, 12/27: "I initially reported it done before checking"). What pays or sends gets its own look, below.
+        // A quick look whether it really came out that way: a page he hadn't seen, or a click that only brought a window
+        // forward. What pays or sends gets its own look, below.
         const own = task.stake !== earlier && this.settles[task.stake?.kind];
         if (
           (!said && (typed || !this.link.pick)) ||
@@ -1837,7 +1831,7 @@ class BobDuo {
       };
     this.reportBack(task, !waits, quiet ? "Done." : result, waits);
     if (quiet) return this.nothing(task);
-    // He sees it on his screen, and the bar says it: Bob doesn't have to. (Jon, 12/27: "Bob doesn't always need to respond.")
+    // He sees it on his screen, and the bar says it: Bob doesn't have to.
     if (task.shown) {
       this.send("session.thinking.append", {
         delegation_id: this.delegation ?? null,
